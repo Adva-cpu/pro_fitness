@@ -42,16 +42,19 @@ async function refreshTrainerScreen() {
 function switchTrainerTab(tab) {
   document.getElementById('tab-schedule').classList.toggle('active', tab === 'schedule');
   document.getElementById('tab-all-bookings').classList.toggle('active', tab === 'all-bookings');
+  document.getElementById('tab-report').classList.toggle('active', tab === 'report');
   document.getElementById('tab-clients').classList.toggle('active', tab === 'clients');
   document.getElementById('tab-settings').classList.toggle('active', tab === 'settings');
 
   document.getElementById('trainer-schedule-tab').classList.toggle('hidden', tab !== 'schedule');
   document.getElementById('trainer-all-bookings-tab').classList.toggle('hidden', tab !== 'all-bookings');
+  document.getElementById('trainer-report-tab').classList.toggle('hidden', tab !== 'report');
   document.getElementById('trainer-clients-tab').classList.toggle('hidden', tab !== 'clients');
   document.getElementById('trainer-settings-tab').classList.toggle('hidden', tab !== 'settings');
 
   if (tab === 'clients') refreshTrainerScreen();
   if (tab === 'all-bookings') loadAllUpcomingBookings();
+  if (tab === 'report') loadTrainerReport();
   if (tab === 'settings') fillTrainerSettingsForm();
 }
 
