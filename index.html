@@ -59,6 +59,18 @@
       white-space: nowrap;
     }
 
+    .pass-pill {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 6px;
+      margin-top: 4px;
+    }
+    .pass-pill.ok { background: rgba(34, 197, 94, 0.14); color: var(--green); }
+    .pass-pill.low { background: rgba(245, 158, 11, 0.16); color: var(--amber); }
+    .pass-pill.zero { background: rgba(239, 68, 68, 0.15); color: var(--red); }
+
     .tabs {
       display: grid;
       grid-template-columns: repeat(4, 1fr);
@@ -427,6 +439,7 @@
       </div>
     </div>
 
+    <div id="client-pass-card"></div>
     <div id="client-my-bookings"></div>
 
     <div class="section-title" id="client-choose-date-title">Выберите дату</div>
@@ -541,6 +554,11 @@
             <option value="false">Запрещена (со следующего дня)</option>
             <option value="true">Разрешена</option>
           </select>
+        </div>
+
+        <div class="field-group">
+          <label class="field-label">Реквизиты или ссылка для оплаты (видят клиенты)</label>
+          <textarea id="set-payment-info" style="min-height:68px;" placeholder="Например: Перевод по СБП +7 999 000-00-00 или ссылка на оплату"></textarea>
         </div>
 
         <button class="btn btn-success" onclick="saveTrainerSettings()">Сохранить настройки</button>
@@ -665,6 +683,11 @@
       rem24h: 'За 24 часа (за сутки)',
       remBadgeOff: '🔕 Выкл',
       remBadgeHours: (h) => `🔔 ${h} ч`,
+      passTitle: 'Ваш абонемент',
+      passLeft: (n) => `Осталось занятий: ${n}`,
+      passZero: 'Осталось 0 занятий',
+      passPayBtn: 'Оплата и реквизиты',
+      passPayModalTitle: 'Оплата тренировок',
       dow: ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб']
     },
     en: {
@@ -730,6 +753,11 @@
       rem24h: '24 hours before',
       remBadgeOff: '🔕 Off',
       remBadgeHours: (h) => `🔔 ${h}h`,
+      passTitle: 'Your workout pass',
+      passLeft: (n) => `Sessions remaining: ${n}`,
+      passZero: '0 sessions remaining',
+      passPayBtn: 'Payment details',
+      passPayModalTitle: 'Workout payment',
       dow: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
     }
   };
@@ -748,6 +776,7 @@
   let activeTrainer = null;
   let isTrainerMode = false;
   let clientRemindBeforeMin = 120;
+  let clientSessionsLeft = 0;
   let selectedDate = formatDateLocal(new Date());
   let dayBookings = [];
   let allClients = [];
@@ -764,6 +793,40 @@
     } else {
       btn.textContent = t('remBadgeHours')(Math.round(clientRemindBeforeMin / 60));
     }
+  }
+
+  function renderClientPassCard() {
+    const el = document.getElementById('client-pass-card');
+    if (!el) return;
+    const n = Number(clientSessionsLeft || 0);
+    const hasPayInfo = activeTrainer?.payment_info && String(activeTrainer.payment_info).trim().length > 0;
+
+    if (n === 0 && !hasPayInfo) {
+      el.innerHTML = '';
+      return;
+    }
+
+    const badgeColor = n === 0 ? 'var(--red)' : (n === 1 ? 'var(--amber)' : 'var(--green)');
+    const label = n === 0 ? t('passZero') : t('passLeft')(n);
+
+    el.innerHTML = `
+      <div class="card" style="display:flex; justify-content:space-between; align-items:center; gap:10px; padding:11px 14px;">
+        <div>
+          <div style="font-size:11px; color:var(--muted);">${t('passTitle')}</div>
+          <div style="font-size:14px; font-weight:700; color:${badgeColor}; margin-top:2px;">🎫 ${label}</div>
+        </div>
+        ${hasPayInfo ? `<button type="button" class="btn btn-sm btn-secondary" onclick="openPaymentInfoModal()">${t('passPayBtn')}</button>` : ''}
+      </div>
+    `;
+  }
+
+  function openPaymentInfoModal() {
+    const info = escapeHtml(activeTrainer?.payment_info || '').replace(/\n/g, '<br>');
+    openModal(t('passPayModalTitle'), `
+      <div style="background:var(--bg); border:1px solid var(--border); border-radius:10px; padding:12px; font-size:14px; line-height:1.5; word-break:break-word;">
+        ${info}
+      </div>
+    `);
   }
 
   function openReminderModal() {
@@ -862,6 +925,7 @@
     document.getElementById('client-choose-date-title').textContent = t('chooseDate');
     document.getElementById('client-free-slots-title').textContent = t('freeSlotsTitle')(getTrainerConfig().workout_duration);
     updateReminderButtonLabel();
+    renderClientPassCard();
   }
 
   async function toggleLang() {
@@ -999,7 +1063,9 @@
         if (clientRow.status === 'deleted') return showView('view-deleted');
 
         clientRemindBeforeMin = clientRow.remind_before_min ?? 120;
+        clientSessionsLeft = Number(clientRow.sessions_left || 0);
         updateReminderButtonLabel();
+        renderClientPassCard();
 
         if (clientRow.lang !== currentLang) {
           api('update_client_lang', { trainer_tg_id: activeTrainer.tg_id, lang: currentLang }).catch(() => {});
@@ -1176,6 +1242,10 @@
     if (res.remind_before_min !== undefined) {
       clientRemindBeforeMin = res.remind_before_min;
       updateReminderButtonLabel();
+    }
+    if (res.sessions_left !== undefined) {
+      clientSessionsLeft = Number(res.sessions_left || 0);
+      renderClientPassCard();
     }
 
     renderDatesHtml('client-dates', dates, res.rangeBookings || [], refreshClientScreen);
@@ -1369,6 +1439,31 @@
   // =========================================================================
   // ОБНОВЛЕНИЕ И ЛОГИКА ТРЕНЕРА
   // =========================================================================
+  function getPassBadgeHtml(sessionsLeft) {
+    const n = Number(sessionsLeft || 0);
+    if (n <= 0) return `<span class="pass-pill zero">Абонемент: 0 зан.</span>`;
+    if (n === 1) return `<span class="pass-pill low">Абонемент: 1 зан.</span>`;
+    return `<span class="pass-pill ok">Абонемент: ${n} зан.</span>`;
+  }
+
+  async function adjustClientSessions(clientTgId, delta, reopenModalType = null, slotTime = null) {
+    try {
+      await api('adjust_client_sessions', {
+        client_tg_id: clientTgId,
+        delta,
+        notify_client: delta > 0
+      });
+      await refreshTrainerScreen();
+      if (reopenModalType === 'anketa') {
+        await openEditAnketaModal(clientTgId);
+      } else if (reopenModalType === 'workout' && slotTime) {
+        await openWorkoutModal(slotTime);
+      }
+    } catch (err) {
+      alert('Ошибка изменения баланса: ' + err.message);
+    }
+  }
+
   async function refreshTrainerScreen() {
     const dates = getDatesWindow();
     const res = await api('get_trainer_data', {
@@ -1417,6 +1512,7 @@
     document.getElementById('set-min-hours').value = String(cfg.min_booking_hours);
     document.getElementById('set-allow-split').value = String(cfg.allow_split);
     document.getElementById('set-allow-same-day').value = String(cfg.allow_same_day);
+    document.getElementById('set-payment-info').value = activeTrainer.payment_info || '';
   }
 
   async function copyTrainerInviteLink() {
@@ -1442,7 +1538,8 @@
         workout_duration: Number(document.getElementById('set-workout-duration').value) || 60,
         min_booking_hours: Math.max(0, Number(document.getElementById('set-min-hours').value) || 0),
         allow_split: document.getElementById('set-allow-split').value === 'true',
-        allow_same_day: document.getElementById('set-allow-same-day').value === 'true'
+        allow_same_day: document.getElementById('set-allow-same-day').value === 'true',
+        payment_info: document.getElementById('set-payment-info').value.trim()
       });
 
       activeTrainer = res.trainer;
@@ -1534,7 +1631,11 @@
         const endTime = minToTime(timeToMin(first.start_time) + first.duration);
 
         if (first.type === 'workout') {
-          const names = exactBookings.map(b => escapeHtml(clientMap.get(Number(b.client_tg_id))?.name || 'Клиент')).join(' + ');
+          const names = exactBookings.map(b => {
+            const c = clientMap.get(Number(b.client_tg_id));
+            const left = c ? ` (${Number(c.sessions_left || 0)} зан.)` : '';
+            return escapeHtml((c?.name || 'Клиент') + left);
+          }).join(' + ');
           const isSplit = exactBookings.some(b => b.is_split);
           const subLabel = isSplit ? `Сплит (${exactBookings.length}/2)` : 'Персональная';
           const hasNote = exactBookings.some(b => b.notes && b.notes.trim().length > 0);
@@ -1606,6 +1707,28 @@
     `;
   }
 
+  function renderPassControlsHtml(clientObj, reopenType, slotTime = null) {
+    if (!clientObj) return '';
+    const n = Number(clientObj.sessions_left || 0);
+    const slotArg = slotTime ? `'${slotTime}'` : 'null';
+
+    return `
+      <div style="background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+          <span style="font-size:12px; color:var(--muted); font-weight:600;">Абонемент клиента</span>
+          <span style="font-size:13px; font-weight:700; color:${n <= 1 ? 'var(--amber)' : 'var(--green)'};">Осталось: ${n} зан.</span>
+        </div>
+        <div style="display:grid; grid-template-columns: repeat(5, 1fr); gap:6px;">
+          <button type="button" class="btn btn-sm btn-danger" onclick="adjustClientSessions(${clientObj.tg_id}, -1, '${reopenType}', ${slotArg})">-1</button>
+          <button type="button" class="btn btn-sm btn-secondary" onclick="adjustClientSessions(${clientObj.tg_id}, 1, '${reopenType}', ${slotArg})">+1</button>
+          <button type="button" class="btn btn-sm btn-secondary" onclick="adjustClientSessions(${clientObj.tg_id}, 4, '${reopenType}', ${slotArg})">+4</button>
+          <button type="button" class="btn btn-sm btn-success" onclick="adjustClientSessions(${clientObj.tg_id}, 8, '${reopenType}', ${slotArg})">+8</button>
+          <button type="button" class="btn btn-sm btn-primary" onclick="adjustClientSessions(${clientObj.tg_id}, 12, '${reopenType}', ${slotArg})">+12</button>
+        </div>
+      </div>
+    `;
+  }
+
   async function loadClientHistoryHtml(clientTgId, excludeBookingId = null) {
     try {
       const res = await api('get_client_history', { client_tg_id: clientTgId });
@@ -1649,6 +1772,7 @@
       const clientObj = clientMap.get(Number(b.client_tg_id));
       const contactUrl = getContactLink(clientObj || { tg_id: b.client_tg_id });
       const clientName = escapeHtml(clientObj?.name || 'Клиент');
+      const passHtml = renderPassControlsHtml(clientObj, 'workout', slotTime);
       const anketaHtml = renderClientAnketaHtml(clientObj);
       const historyHtml = await loadClientHistoryHtml(b.client_tg_id, b.id);
 
@@ -1657,6 +1781,7 @@
           <div style="font-weight:700; margin-bottom:8px;">
             ${clientName} ${b.is_split ? '<span style="font-size:11px; color:var(--green);">(Сплит)</span>' : ''}
           </div>
+          ${passHtml}
           ${anketaHtml}
           ${historyHtml}
           <a href="${contactUrl}" target="_blank" class="btn btn-primary" style="margin-bottom:10px;">
@@ -1706,7 +1831,7 @@
   function getApprovedClientsOptionsHtml(excludeTgIds = []) {
     const available = allClients.filter(c => c.status === 'approved' && !excludeTgIds.includes(Number(c.tg_id)));
     if (!available.length) return '';
-    return available.map(c => `<option value="${c.tg_id}">${escapeHtml(c.name)}</option>`).join('');
+    return available.map(c => `<option value="${c.tg_id}">${escapeHtml(c.name)} (${Number(c.sessions_left || 0)} зан.)</option>`).join('');
   }
 
   function openFreeSlotModal(time, blockedForHour) {
@@ -1879,9 +2004,10 @@
             <div>
               <div style="font-weight:600;">${escapeHtml(c.name)}</div>
               <div style="font-size:12px; color:var(--muted);">${c.username ? '@' + escapeHtml(c.username) : 'Без username'}</div>
+              ${getPassBadgeHtml(c.sessions_left)}
             </div>
             <div style="display:flex; gap:6px;">
-              <button class="btn btn-sm btn-secondary" onclick="openEditAnketaModal(${c.tg_id})">Анкета</button>
+              <button class="btn btn-sm btn-secondary" onclick="openEditAnketaModal(${c.tg_id})">Карточка</button>
               <a href="${getContactLink(c)}" target="_blank" class="btn btn-sm btn-secondary">Чат</a>
               <button class="btn btn-sm btn-danger" onclick="deleteClient(${c.tg_id}, '${escapeHtml(c.name)}')">✕</button>
             </div>
@@ -1895,8 +2021,10 @@
 
     openModal(`Карточка: ${escapeHtml(c.name)}`, `<div style="color:var(--muted); font-size:13px;">Загрузка...</div>`);
     const historyHtml = await loadClientHistoryHtml(c.tg_id);
+    const passHtml = renderPassControlsHtml(c, 'anketa');
 
     document.getElementById('modal-body').innerHTML = `
+      ${passHtml}
       ${historyHtml}
       <label class="field-label">Цели:</label>
       <input type="text" id="edit-goals" value="${escapeHtml(c.goals || '')}" style="margin-bottom:10px;" />
