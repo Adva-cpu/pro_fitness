@@ -53,7 +53,7 @@
       background: rgba(59, 130, 246, 0.15);
       color: var(--accent);
       font-weight: 600;
-      max-width: 150px;
+      max-width: 130px;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -214,9 +214,31 @@
     .btn-danger { background: rgba(239, 68, 68, 0.15); color: var(--red); border: 1px solid rgba(239, 68, 68, 0.3); }
     .btn-amber { background: rgba(245, 158, 11, 0.15); color: var(--amber); border: 1px solid rgba(245, 158, 11, 0.3); }
     .btn-secondary { background: var(--card-hover); color: var(--text); border: 1px solid var(--border); }
-    .btn-sm { width: auto; padding: 7px 12px; font-size: 12px; border-radius: 8px; }
+    .btn-sm { width: auto; padding: 7px 10px; font-size: 12px; border-radius: 8px; }
 
     .btn-row { display: flex; gap: 8px; margin-top: 10px; }
+
+    .reminder-option {
+      width: 100%;
+      text-align: left;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 12px 14px;
+      border-radius: 10px;
+      font-size: 14px;
+      font-weight: 600;
+      margin-bottom: 8px;
+      cursor: pointer;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .reminder-option.active {
+      border-color: var(--accent);
+      background: rgba(59, 130, 246, 0.12);
+      color: #93c5fd;
+    }
 
     input, textarea, select {
       width: 100%;
@@ -302,18 +324,15 @@
 <body>
 
 <div class="container">
-  <!-- Загрузка -->
   <div id="view-loading" class="center-screen">
     <p id="loading-text">Загрузка...</p>
   </div>
 
-  <!-- Ошибка открытия вне Telegram -->
   <div id="view-auth-error" class="center-screen hidden">
     <h2>Откройте в Telegram</h2>
     <p>Для защиты ваших данных приложение работает только при запуске через бота @Profitness_bot.</p>
   </div>
 
-  <!-- Старт: создание кабинета тренера -->
   <div id="view-onboarding" class="hidden" style="padding: 20px 0;">
     <div class="header" style="margin-bottom: 8px;">
       <h1>Profitness</h1>
@@ -342,7 +361,6 @@
     </div>
   </div>
 
-  <!-- Регистрация клиента у конкретного тренера -->
   <div id="view-register" class="hidden" style="padding: 20px 0;">
     <div class="header" style="margin-bottom: 6px;">
       <div>
@@ -377,7 +395,6 @@
     </div>
   </div>
 
-  <!-- Ожидание одобрения -->
   <div id="view-pending" class="center-screen hidden">
     <div style="display:flex; justify-content:center; margin-bottom:14px;">
       <button type="button" class="btn btn-sm btn-secondary lang-toggle-btn" onclick="toggleLang()">EN</button>
@@ -387,7 +404,6 @@
     <button class="btn btn-secondary" id="btn-check-status" onclick="initApp()">Проверить статус</button>
   </div>
 
-  <!-- Удалён / заблокирован -->
   <div id="view-deleted" class="center-screen hidden">
     <div style="display:flex; justify-content:center; margin-bottom:14px;">
       <button type="button" class="btn btn-sm btn-secondary lang-toggle-btn" onclick="toggleLang()">EN</button>
@@ -405,6 +421,7 @@
         <div id="client-trainer-sub" style="font-size:12px; color:var(--muted); margin-top:2px;"></div>
       </div>
       <div class="header-actions">
+        <button type="button" class="btn btn-sm btn-secondary" id="client-reminder-btn" onclick="openReminderModal()">🔔 2 ч</button>
         <button type="button" class="btn btn-sm btn-secondary lang-toggle-btn" onclick="toggleLang()">EN</button>
         <span class="role-badge" id="client-name-badge"></span>
       </div>
@@ -435,7 +452,6 @@
       <button class="tab-btn" id="tab-settings" onclick="switchTrainerTab('settings')">Настройки</button>
     </div>
 
-    <!-- Вкладка: Расписание -->
     <div id="trainer-schedule-tab">
       <div class="dates-scroll" id="trainer-dates"></div>
       <div style="margin-bottom: 12px;">
@@ -444,7 +460,6 @@
       <div id="trainer-slots-list"></div>
     </div>
 
-    <!-- Вкладка: Клиенты -->
     <div id="trainer-clients-tab" class="hidden">
       <div class="section-title">Новые заявки</div>
       <div id="pending-clients-list"></div>
@@ -453,12 +468,10 @@
       <div id="approved-clients-list"></div>
     </div>
 
-    <!-- Вкладка: Все предстоящие записи -->
     <div id="trainer-all-bookings-tab" class="hidden">
       <div id="all-bookings-list"></div>
     </div>
 
-    <!-- Вкладка: Настройки тренера и ссылка для клиентов -->
     <div id="trainer-settings-tab" class="hidden">
       <div class="card">
         <div style="font-weight: 700; font-size: 14px; margin-bottom: 6px;">Ссылка для записи ваших клиентов</div>
@@ -643,6 +656,15 @@
       btnBookSplit: 'Готов на сплит (можно вдвоём)',
       alertSlotTaken: 'Это время только что заняли. Выберите другое.',
       defaultClientName: 'Клиент',
+      remModalTitle: 'Напоминания о тренировках',
+      remModalDesc: 'Бот заранее пришлёт сообщение в чат перед началом вашей тренировки.',
+      remOff: 'Выключены',
+      rem1h: 'За 1 час до тренировки',
+      rem2h: 'За 2 часа до тренировки',
+      rem3h: 'За 3 часа до тренировки',
+      rem24h: 'За 24 часа (за сутки)',
+      remBadgeOff: '🔕 Выкл',
+      remBadgeHours: (h) => `🔔 ${h} ч`,
       dow: ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб']
     },
     en: {
@@ -699,6 +721,15 @@
       btnBookSplit: 'Open to split (up to 2 people)',
       alertSlotTaken: 'This slot was just booked. Please choose another time.',
       defaultClientName: 'Client',
+      remModalTitle: 'Workout reminders',
+      remModalDesc: 'The bot will send you a message before your scheduled workout starts.',
+      remOff: 'Off',
+      rem1h: '1 hour before',
+      rem2h: '2 hours before',
+      rem3h: '3 hours before',
+      rem24h: '24 hours before',
+      remBadgeOff: '🔕 Off',
+      remBadgeHours: (h) => `🔔 ${h}h`,
       dow: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
     }
   };
@@ -716,9 +747,63 @@
   let currentUser = null;
   let activeTrainer = null;
   let isTrainerMode = false;
+  let clientRemindBeforeMin = 120;
   let selectedDate = formatDateLocal(new Date());
   let dayBookings = [];
   let allClients = [];
+
+  function getClientTzOffsetMin() {
+    return -new Date().getTimezoneOffset();
+  }
+
+  function updateReminderButtonLabel() {
+    const btn = document.getElementById('client-reminder-btn');
+    if (!btn) return;
+    if (!clientRemindBeforeMin || clientRemindBeforeMin <= 0) {
+      btn.textContent = t('remBadgeOff');
+    } else {
+      btn.textContent = t('remBadgeHours')(Math.round(clientRemindBeforeMin / 60));
+    }
+  }
+
+  function openReminderModal() {
+    const options = [
+      { min: 0, label: t('remOff') },
+      { min: 60, label: t('rem1h') },
+      { min: 120, label: t('rem2h') },
+      { min: 180, label: t('rem3h') },
+      { min: 1440, label: t('rem24h') }
+    ];
+
+    const html = `
+      <p style="color:var(--muted); font-size:13px; margin-bottom:14px;">${t('remModalDesc')}</p>
+      ${options.map(opt => {
+        const isActive = Number(clientRemindBeforeMin) === opt.min;
+        return `
+          <button type="button" class="reminder-option ${isActive ? 'active' : ''}" onclick="saveClientReminder(${opt.min})">
+            <span>${opt.label}</span>
+            <span>${isActive ? '✓' : ''}</span>
+          </button>
+        `;
+      }).join('')}
+    `;
+    openModal(t('remModalTitle'), html);
+  }
+
+  async function saveClientReminder(minutes) {
+    try {
+      await api('update_reminder_settings', {
+        trainer_tg_id: activeTrainer.tg_id,
+        remind_before_min: minutes,
+        tz_offset_min: getClientTzOffsetMin()
+      });
+      clientRemindBeforeMin = minutes;
+      updateReminderButtonLabel();
+      closeModal();
+    } catch (err) {
+      alert('Ошибка сохранения: ' + err.message);
+    }
+  }
 
   function getTrainerConfig() {
     return {
@@ -776,6 +861,7 @@
     document.getElementById('client-header-title').textContent = t('clientHeader');
     document.getElementById('client-choose-date-title').textContent = t('chooseDate');
     document.getElementById('client-free-slots-title').textContent = t('freeSlotsTitle')(getTrainerConfig().workout_duration);
+    updateReminderButtonLabel();
   }
 
   async function toggleLang() {
@@ -877,9 +963,6 @@
     document.getElementById(id).classList.remove('hidden');
   }
 
-  // =========================================================================
-  // ИНИЦИАЛИЗАЦИЯ
-  // =========================================================================
   async function initApp() {
     currentUser = tg?.initDataUnsafe?.user || null;
     applyTranslations();
@@ -915,8 +998,18 @@
         if (clientRow.status === 'pending') return showView('view-pending');
         if (clientRow.status === 'deleted') return showView('view-deleted');
 
+        clientRemindBeforeMin = clientRow.remind_before_min ?? 120;
+        updateReminderButtonLabel();
+
         if (clientRow.lang !== currentLang) {
           api('update_client_lang', { trainer_tg_id: activeTrainer.tg_id, lang: currentLang }).catch(() => {});
+        }
+        if (Number(clientRow.tz_offset_min) !== getClientTzOffsetMin()) {
+          api('update_reminder_settings', {
+            trainer_tg_id: activeTrainer.tg_id,
+            remind_before_min: clientRemindBeforeMin,
+            tz_offset_min: getClientTzOffsetMin()
+          }).catch(() => {});
         }
 
         const cfg = getTrainerConfig();
@@ -967,9 +1060,6 @@
     }
   }
 
-  // =========================================================================
-  // РЕГИСТРАЦИЯ И ЗАЯВКИ КЛИЕНТА
-  // =========================================================================
   async function submitRegistration() {
     const name = document.getElementById('reg-name').value.trim();
     if (!name) return alert(t('alertEnterName'));
@@ -978,6 +1068,7 @@
       await api('register_client', {
         trainer_tg_id: activeTrainer.tg_id,
         lang: currentLang,
+        tz_offset_min: getClientTzOffsetMin(),
         name,
         goals: document.getElementById('reg-goals').value.trim(),
         contraindications: document.getElementById('reg-contra').value.trim(),
@@ -996,6 +1087,7 @@
       await api('register_client', {
         trainer_tg_id: activeTrainer.tg_id,
         lang: currentLang,
+        tz_offset_min: getClientTzOffsetMin(),
         name
       });
       showView('view-pending');
@@ -1004,9 +1096,6 @@
     }
   }
 
-  // =========================================================================
-  // ОБНОВЛЕНИЕ ДАННЫХ КЛИЕНТА
-  // =========================================================================
   function getDatesWindow() {
     const cfg = getTrainerConfig();
     const dates = [];
@@ -1084,6 +1173,11 @@
     });
 
     dayBookings = res.dayBookings || [];
+    if (res.remind_before_min !== undefined) {
+      clientRemindBeforeMin = res.remind_before_min;
+      updateReminderButtonLabel();
+    }
+
     renderDatesHtml('client-dates', dates, res.rangeBookings || [], refreshClientScreen);
     renderClientUpcoming(res.upcoming || []);
     renderClientSlots();
@@ -1758,9 +1852,6 @@
     }
   }
 
-  // =========================================================================
-  // КЛИЕНТЫ ТРЕНЕРА
-  // =========================================================================
   function renderClients() {
     const pending = allClients.filter(c => c.status === 'pending');
     const approved = allClients.filter(c => c.status === 'approved');
@@ -1855,9 +1946,6 @@
     await setClientStatus(tgId, 'deleted');
   }
 
-  // =========================================================================
-  // МОДАЛЬНОЕ ОКНО И ОБНОВЛЕНИЕ
-  // =========================================================================
   function openModal(title, html) {
     document.getElementById('modal-title').textContent = title;
     document.getElementById('modal-body').innerHTML = html;
