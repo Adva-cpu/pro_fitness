@@ -456,9 +456,10 @@
       <span class="role-badge" id="trainer-header-badge">Тренер</span>
     </div>
 
-    <div class="tabs">
+    <div class="tabs" style="grid-template-columns: repeat(5, 1fr);">
       <button class="tab-btn active" id="tab-schedule" onclick="switchTrainerTab('schedule')">График</button>
       <button class="tab-btn" id="tab-all-bookings" onclick="switchTrainerTab('all-bookings')">Записи</button>
+      <button class="tab-btn" id="tab-report" onclick="switchTrainerTab('report')">Отчёт</button>
       <button class="tab-btn" id="tab-clients" onclick="switchTrainerTab('clients')">
         Клиенты <span id="pending-badge" class="badge hidden">0</span>
       </button>
