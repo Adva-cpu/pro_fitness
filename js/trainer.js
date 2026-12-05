@@ -716,3 +716,83 @@ async function submitTrainerReschedule(newDate, newTime) {
     await loadTrainerRescheduleSlots();
   }
 }
+function getReportRange(periodKey) {
+  const now = new Date();
+  const todayIso = formatDateLocal(now);
+
+  if (periodKey === 'week') {
+    const day = now.getDay();
+    const diffToMon = day === 0 ? -6 : 1 - day;
+    const mon = new Date(now.getFullYear(), now.getMonth(), now.getDate() + diffToMon);
+    return { dateFrom: formatDateLocal(mon), dateTo: todayIso, today: todayIso };
+  }
+
+  if (periodKey === 'prev_month') {
+    const firstPrev = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    const lastPrev = new Date(now.getFullYear(), now.getMonth(), 0);
+    return { dateFrom: formatDateLocal(firstPrev), dateTo: formatDateLocal(lastPrev), today: todayIso };
+  }
+
+  const firstCur = new Date(now.getFullYear(), now.getMonth(), 1);
+  return { dateFrom: formatDateLocal(firstCur), dateTo: todayIso, today: todayIso };
+}
+
+async function loadTrainerReport() {
+  const periodKey = document.getElementById('report-period')?.value || 'month';
+  const summaryEl = document.getElementById('report-summary');
+  const byClientEl = document.getElementById('report-by-client');
+  if (!summaryEl || !byClientEl) return;
+
+  summaryEl.innerHTML = `<div style="color:var(--muted); font-size:13px;">Считаем отчёт...</div>`;
+  byClientEl.innerHTML = '';
+
+  try {
+    const range = getReportRange(periodKey);
+    const res = await api('get_trainer_report', {
+      date_from: range.dateFrom,
+      date_to: range.dateTo,
+      today: range.today
+    });
+
+    const s = res.summary || { total: 0, personal: 0, split: 0, split_slots: 0 };
+    summaryEl.innerHTML = `
+      <div style="font-size:12px; color:var(--muted); margin-bottom:10px;">
+        Период: <b>${formatDateRu(range.dateFrom)} — ${formatDateRu(range.dateTo)}</b>
+      </div>
+      <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:8px; text-align:center;">
+        <div style="background:var(--bg); border:1px solid var(--border); border-radius:10px; padding:10px 6px;">
+          <div style="font-size:20px; font-weight:700; color:var(--accent);">${s.total}</div>
+          <div style="font-size:11px; color:var(--muted); margin-top:2px;">Всего</div>
+        </div>
+        <div style="background:var(--bg); border:1px solid var(--border); border-radius:10px; padding:10px 6px;">
+          <div style="font-size:20px; font-weight:700; color:var(--text);">${s.personal}</div>
+          <div style="font-size:11px; color:var(--muted); margin-top:2px;">Персональных</div>
+        </div>
+        <div style="background:var(--bg); border:1px solid var(--border); border-radius:10px; padding:10px 6px;">
+          <div style="font-size:20px; font-weight:700; color:var(--green);">${s.split}</div>
+          <div style="font-size:11px; color:var(--muted); margin-top:2px;">Сплит-записей</div>
+        </div>
+      </div>
+    `;
+
+    const list = res.byClient || [];
+    if (!list.length) {
+      byClientEl.innerHTML = `<div style="color:var(--muted); font-size:13px; text-align:center; padding:16px 0;">За выбранный период проведённых тренировок нет</div>`;
+      return;
+    }
+
+    byClientEl.innerHTML = list.map(item => `
+      <div class="card" style="display:flex; justify-content:space-between; align-items:center; padding:11px 14px;">
+        <div>
+          <div style="font-weight:600; font-size:14px;">${escapeHtml(item.name)}</div>
+          <div style="font-size:12px; color:var(--muted); margin-top:2px;">
+            Персональных: ${item.personal} • Сплит: ${item.split}
+          </div>
+        </div>
+        <div style="font-size:16px; font-weight:700; color:var(--accent);">${item.total} зан.</div>
+      </div>
+    `).join('');
+  } catch (err) {
+    summaryEl.innerHTML = `<div style="color:var(--red); font-size:13px;">Ошибка отчёта: ${escapeHtml(err.message)}</div>`;
+  }
+}
