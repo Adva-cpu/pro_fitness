@@ -540,20 +540,26 @@
             <input type="number" id="set-min-hours" min="0" max="168" />
           </div>
           <div>
+            <label class="field-label">Отмена минимум за (ч)</label>
+            <input type="number" id="set-min-cancel-hours" min="0" max="168" />
+          </div>
+        </div>
+
+        <div class="grid-2 field-group">
+          <div>
             <label class="field-label">Сплит-тренировки</label>
             <select id="set-allow-split">
               <option value="true">Разрешены</option>
               <option value="false">Только персональные</option>
             </select>
           </div>
-        </div>
-
-        <div class="field-group">
-          <label class="field-label">Запись день в день</label>
-          <select id="set-allow-same-day">
-            <option value="false">Запрещена (со следующего дня)</option>
-            <option value="true">Разрешена</option>
-          </select>
+          <div>
+            <label class="field-label">Запись день в день</label>
+            <select id="set-allow-same-day">
+              <option value="false">Запрещена</option>
+              <option value="true">Разрешена</option>
+            </select>
+          </div>
         </div>
 
         <div class="field-group">
@@ -590,6 +596,7 @@
     step_min: 30,
     workout_duration: 60,
     min_booking_hours: 12,
+    min_cancel_hours: 12,
     allow_same_day: false,
     allow_split: true
   };
@@ -659,10 +666,10 @@
       splitWorkout: 'Сплит-тренировка',
       personalWorkout: 'Персональная',
       minShort: 'мин',
-      cancelLess12h: 'Отмена &lt;12ч<br>через тренера',
+      cancelLessHours: (h) => `Отмена &lt;${h}ч<br>через тренера`,
       messageTrainer: 'Написать тренеру',
       cancelBtn: 'Отменить',
-      alertCancelTooLate: 'Отменить тренировку можно не позднее чем за 12 часов. Напишите тренеру напрямую.',
+      alertCancelTooLate: (h) => `Отменить тренировку можно не позднее чем за ${h} ч. Напишите тренеру напрямую.`,
       alertBookTooLate: 'Это время уже недоступно для записи по правилам расписания тренера.',
       confirmCancel: (dateRu, time) => `Отменить тренировку ${dateRu} в ${time}?`,
       modalSplitTitle: (dateRu) => `Сплит на ${dateRu}`,
@@ -729,10 +736,10 @@
       splitWorkout: 'Split workout',
       personalWorkout: 'Personal',
       minShort: 'min',
-      cancelLess12h: 'Cancel &lt;12h<br>via coach',
+      cancelLessHours: (h) => `Cancel &lt;${h}h<br>via coach`,
       messageTrainer: 'Message coach',
       cancelBtn: 'Cancel',
-      alertCancelTooLate: 'Workouts can only be cancelled at least 12 hours in advance. Please message the coach directly.',
+      alertCancelTooLate: (h) => `Workouts can only be cancelled at least ${h}h in advance. Please message the coach directly.`,
       alertBookTooLate: 'This time slot is no longer bookable according to the coach schedule rules.',
       confirmCancel: (dateRu, time) => `Cancel workout on ${dateRu} at ${time}?`,
       modalSplitTitle: (dateRu) => `Split on ${dateRu}`,
@@ -875,6 +882,7 @@
       step_min: Number(activeTrainer?.step_min) || DEFAULT_TRAINER_SETTINGS.step_min,
       workout_duration: Number(activeTrainer?.workout_duration) || DEFAULT_TRAINER_SETTINGS.workout_duration,
       min_booking_hours: Number(activeTrainer?.min_booking_hours ?? DEFAULT_TRAINER_SETTINGS.min_booking_hours),
+      min_cancel_hours: Number(activeTrainer?.min_cancel_hours ?? DEFAULT_TRAINER_SETTINGS.min_cancel_hours),
       allow_same_day: Boolean(activeTrainer?.allow_same_day),
       allow_split: activeTrainer?.allow_split !== undefined ? Boolean(activeTrainer.allow_split) : DEFAULT_TRAINER_SETTINGS.allow_split
     };
@@ -1267,16 +1275,19 @@
   }
 
   function canCancelBooking(dateStr, timeStr) {
+    const cfg = getTrainerConfig();
+    if (cfg.min_cancel_hours <= 0) return true;
     const [y, m, d] = dateStr.split('-').map(Number);
     const [hh, mm] = timeStr.split(':').map(Number);
     const workoutDate = new Date(y, m - 1, d, hh, mm);
     const diffHours = (workoutDate - new Date()) / (1000 * 60 * 60);
-    return diffHours >= 12;
+    return diffHours >= cfg.min_cancel_hours;
   }
 
   async function cancelClientBooking(id, date, time) {
+    const cfg = getTrainerConfig();
     if (!canCancelBooking(date, time)) {
-      alert(t('alertCancelTooLate'));
+      alert(t('alertCancelTooLate')(cfg.min_cancel_hours));
       return refreshClientScreen();
     }
     if (!confirm(t('confirmCancel')(formatDateRu(date), time))) return;
@@ -1288,7 +1299,12 @@
       });
       await refreshClientScreen();
     } catch (err) {
-      alert('Ошибка отмены: ' + err.message);
+      if (err.message === 'CANCEL_TOO_LATE') {
+        alert(t('alertCancelTooLate')(cfg.min_cancel_hours));
+      } else {
+        alert('Ошибка отмены: ' + err.message);
+      }
+      await refreshClientScreen();
     }
   }
 
@@ -1306,6 +1322,7 @@
       return;
     }
 
+    const cfg = getTrainerConfig();
     const trainerUrl = getTrainerChatLink();
 
     container.innerHTML = `<div class="section-title">${t('yourBookings')}</div>` + data.map(b => {
@@ -1326,7 +1343,7 @@
               </div>
             </div>
             ${!canCancel
-              ? `<span style="font-size:11px; color:var(--amber); text-align:right; line-height:1.3;">${t('cancelLess12h')}</span>`
+              ? `<span style="font-size:11px; color:var(--amber); text-align:right; line-height:1.3;">${t('cancelLessHours')(cfg.min_cancel_hours)}</span>`
               : ''
             }
           </div>
@@ -1510,6 +1527,7 @@
     document.getElementById('set-step-min').value = String(cfg.step_min);
     document.getElementById('set-workout-duration').value = String(cfg.workout_duration);
     document.getElementById('set-min-hours').value = String(cfg.min_booking_hours);
+    document.getElementById('set-min-cancel-hours').value = String(cfg.min_cancel_hours);
     document.getElementById('set-allow-split').value = String(cfg.allow_split);
     document.getElementById('set-allow-same-day').value = String(cfg.allow_same_day);
     document.getElementById('set-payment-info').value = activeTrainer.payment_info || '';
@@ -1537,6 +1555,7 @@
         step_min: Number(document.getElementById('set-step-min').value) || 30,
         workout_duration: Number(document.getElementById('set-workout-duration').value) || 60,
         min_booking_hours: Math.max(0, Number(document.getElementById('set-min-hours').value) || 0),
+        min_cancel_hours: Math.max(0, Number(document.getElementById('set-min-cancel-hours').value) || 0),
         allow_split: document.getElementById('set-allow-split').value === 'true',
         allow_same_day: document.getElementById('set-allow-same-day').value === 'true',
         payment_info: document.getElementById('set-payment-info').value.trim()
