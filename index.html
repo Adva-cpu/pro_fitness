@@ -1,0 +1,781 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Profitness — Конструктор записи</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    :root {
+      --bg: #0d1017;
+      --card: #161b24;
+      --card-hover: #1e2532;
+      --border: #262e3d;
+      --text: #f1f5f9;
+      --muted: #8b95a5;
+      --accent: #3b82f6;
+      --accent-hover: #2563eb;
+      --green: #22c55e;
+      --red: #ef4444;
+      --amber: #f59e0b;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      padding-bottom: 32px;
+    }
+
+    .container { max-width: 520px; margin: 0 auto; padding: 14px; }
+
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    .header h1 { font-size: 19px; font-weight: 700; }
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .role-badge {
+      font-size: 11px;
+      padding: 4px 8px;
+      border-radius: 6px;
+      background: rgba(59, 130, 246, 0.15);
+      color: var(--accent);
+      font-weight: 600;
+      max-width: 150px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .tabs {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 5px;
+      background: var(--card);
+      padding: 4px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      margin-bottom: 16px;
+    }
+    .tab-btn {
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      padding: 9px 4px;
+      border-radius: 9px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+    }
+    .tab-btn.active { background: var(--accent); color: #fff; }
+    .badge {
+      background: var(--red);
+      color: #fff;
+      font-size: 10px;
+      padding: 1px 5px;
+      border-radius: 10px;
+    }
+
+    .dates-scroll {
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      padding-bottom: 8px;
+      margin-bottom: 14px;
+      scrollbar-width: none;
+    }
+    .dates-scroll::-webkit-scrollbar { display: none; }
+    .date-chip {
+      flex: 0 0 auto;
+      min-width: 58px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 8px;
+      text-align: center;
+      cursor: pointer;
+    }
+    .date-chip.active {
+      background: var(--accent);
+      border-color: var(--accent);
+    }
+    .date-chip .dow { font-size: 11px; color: var(--muted); text-transform: uppercase; }
+    .date-chip.active .dow { color: rgba(255,255,255,0.85); }
+    .date-chip .day { font-size: 16px; font-weight: 700; margin-top: 2px; }
+
+    .date-dots {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      gap: 3px;
+      min-height: 6px;
+      margin-top: 4px;
+    }
+    .date-dot {
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: var(--accent);
+    }
+    .date-chip.active .date-dot { background: #fff; }
+    .date-dot.split { background: var(--green); }
+    .date-dot.off { background: var(--amber); }
+    .date-chip.no-slots { opacity: 0.4; }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+      margin-bottom: 10px;
+    }
+    .section-title {
+      font-size: 13px;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      margin: 16px 0 8px;
+    }
+
+    .slots-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+    .slot-btn {
+      background: var(--card);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 12px 6px;
+      border-radius: 10px;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .slot-btn:active { background: var(--accent); border-color: var(--accent); }
+
+    .trainer-slot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 14px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      margin-bottom: 8px;
+      cursor: pointer;
+    }
+    .trainer-slot.workout { border-left: 4px solid var(--accent); }
+    .trainer-slot.personal { border-left: 4px solid var(--amber); background: rgba(245, 158, 11, 0.06); }
+    .trainer-slot.blocked-overlap { opacity: 0.45; border-style: dashed; }
+    .slot-time { font-size: 15px; font-weight: 700; min-width: 52px; }
+    .slot-info { flex: 1; margin: 0 12px; }
+    .slot-title { font-size: 14px; font-weight: 600; }
+    .slot-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .note-indicator {
+      display: inline-block;
+      font-size: 11px;
+      color: var(--green);
+      margin-top: 3px;
+    }
+
+    .btn {
+      width: 100%;
+      padding: 12px;
+      border-radius: 10px;
+      border: none;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      text-decoration: none;
+    }
+    .btn-primary { background: var(--accent); color: #fff; }
+    .btn-success { background: var(--green); color: #052e16; }
+    .btn-danger { background: rgba(239, 68, 68, 0.15); color: var(--red); border: 1px solid rgba(239, 68, 68, 0.3); }
+    .btn-amber { background: rgba(245, 158, 11, 0.15); color: var(--amber); border: 1px solid rgba(245, 158, 11, 0.3); }
+    .btn-secondary { background: var(--card-hover); color: var(--text); border: 1px solid var(--border); }
+    .btn-sm { width: auto; padding: 7px 12px; font-size: 12px; border-radius: 8px; }
+
+    .btn-row { display: flex; gap: 8px; margin-top: 10px; }
+
+    input, textarea, select {
+      width: 100%;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 11px 12px;
+      border-radius: 10px;
+      font-size: 14px;
+      font-family: inherit;
+      outline: none;
+    }
+    input:focus, textarea:focus, select:focus { border-color: var(--accent); }
+    textarea { resize: vertical; min-height: 90px; }
+
+    .field-label {
+      display: block;
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 5px;
+    }
+    .field-group { margin-bottom: 12px; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+    .invite-box {
+      background: var(--bg);
+      border: 1px dashed var(--accent);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 12px;
+      word-break: break-all;
+      color: #93c5fd;
+      margin-bottom: 10px;
+    }
+
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.72);
+      display: none;
+      align-items: flex-end;
+      justify-content: center;
+      z-index: 100;
+    }
+    .modal-overlay.open { display: flex; }
+    .modal {
+      width: 100%;
+      max-width: 520px;
+      background: var(--card);
+      border-top: 1px solid var(--border);
+      border-radius: 18px 18px 0 0;
+      padding: 18px 16px 28px;
+      max-height: 88vh;
+      overflow-y: auto;
+    }
+    .modal-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 14px;
+    }
+    .modal-close {
+      background: var(--card-hover);
+      border: none;
+      color: var(--muted);
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      font-size: 18px;
+      cursor: pointer;
+    }
+
+    .center-screen {
+      text-align: center;
+      padding: 44px 16px;
+    }
+    .center-screen h2 { font-size: 20px; margin-bottom: 8px; }
+    .center-screen p { color: var(--muted); font-size: 14px; line-height: 1.5; margin-bottom: 18px; }
+
+    .hidden { display: none !important; }
+
+    .dev-bar {
+      background: #1e293b;
+      padding: 8px 12px;
+      font-size: 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid var(--border);
+    }
+  </style>
+</head>
+<body>
+
+<div id="dev-bar" class="dev-bar hidden">
+  <span>Тест в браузере</span>
+  <div style="display:flex; gap:6px;">
+    <button class="btn btn-sm btn-primary" onclick="switchDevRole('trainer')">Тренер</button>
+    <button class="btn btn-sm btn-secondary" onclick="switchDevRole('client')">Клиент по ссылке</button>
+    <button class="btn btn-sm btn-secondary" onclick="switchDevRole('new')">Новый вход</button>
+  </div>
+</div>
+
+<div class="container">
+  <!-- Загрузка -->
+  <div id="view-loading" class="center-screen">
+    <p id="loading-text">Загрузка...</p>
+  </div>
+
+  <!-- Старт без ссылки клиента и не тренер: выбор роли / создание кабинета тренера -->
+  <div id="view-onboarding" class="hidden" style="padding: 20px 0;">
+    <div class="header" style="margin-bottom: 8px;">
+      <h1>Profitness</h1>
+      <button type="button" class="btn btn-sm btn-secondary lang-toggle-btn" onclick="toggleLang()">EN</button>
+    </div>
+    <p id="onb-subtitle" style="color: var(--muted); font-size: 14px; line-height: 1.5; margin-bottom: 16px;">
+      Создайте свой кабинет тренера и получите личную ссылку для записи клиентов или откройте приложение по приглашению вашего тренера.
+    </p>
+
+    <div class="card">
+      <div style="font-weight: 700; font-size: 15px; margin-bottom: 10px;" id="onb-create-title">Создать кабинет тренера</div>
+      <div class="field-group">
+        <label class="field-label" id="lbl-tr-name">Ваше имя *</label>
+        <input type="text" id="onb-trainer-name" placeholder="Например: Артём Соколов" />
+      </div>
+      <button class="btn btn-primary" id="btn-create-trainer" onclick="createTrainerAccount()">
+        Создать кабинет и получить ссылку
+      </button>
+    </div>
+
+    <div class="card" style="margin-top: 14px;">
+      <div style="font-weight: 600; font-size: 14px; margin-bottom: 6px;" id="onb-client-hint-title">Вы клиент тренера?</div>
+      <p style="color: var(--muted); font-size: 13px; line-height: 1.45; margin: 0;" id="onb-client-hint-desc">
+        Чтобы записаться на тренировку, перейдите по персональной ссылке, которую отправил вам ваш тренер.
+      </p>
+    </div>
+  </div>
+
+  <!-- Регистрация клиента у конкретного тренера -->
+  <div id="view-register" class="hidden" style="padding: 20px 0;">
+    <div class="header" style="margin-bottom: 6px;">
+      <div>
+        <h2 id="reg-title" style="font-size: 20px;">Запись на тренировки</h2>
+        <div id="reg-trainer-caption" style="font-size: 12px; color: var(--accent); margin-top: 2px;"></div>
+      </div>
+      <button type="button" class="btn btn-sm btn-secondary lang-toggle-btn" onclick="toggleLang()">EN</button>
+    </div>
+    <p id="reg-subtitle" style="color: var(--muted); font-size: 13px; margin-bottom: 16px;">
+      Заполните короткую анкету, чтобы тренер одобрил доступ и учёл ваши особенности.
+    </p>
+
+    <div class="card">
+      <label class="field-label" id="lbl-reg-name">Имя и фамилия *</label>
+      <input type="text" id="reg-name" placeholder="Например: Алексей Иванов" style="margin-bottom:12px;" />
+
+      <label class="field-label" id="lbl-reg-goals">Цели тренировок</label>
+      <input type="text" id="reg-goals" placeholder="Похудение, набор массы, выносливость, спина..." style="margin-bottom:12px;" />
+
+      <label class="field-label" id="lbl-reg-contra">Особенности здоровья</label>
+      <input type="text" id="reg-contra" placeholder="Давление, сердце, грыжи, беременность или «нет»" style="margin-bottom:12px;" />
+
+      <label class="field-label" id="lbl-reg-injuries">Травмы и операции</label>
+      <input type="text" id="reg-injuries" placeholder="Колени, плечо, поясница (когда были) или «нет»" style="margin-bottom:12px;" />
+
+      <label class="field-label" id="lbl-reg-experience">Спортивный опыт</label>
+      <textarea id="reg-experience" style="min-height:70px;" placeholder="Чем занимались раньше, как давно тренировались в последний раз"></textarea>
+    </div>
+
+    <div style="margin-top:12px;">
+      <button class="btn btn-primary" id="btn-submit-reg" onclick="submitRegistration()">Отправить анкету и заявку</button>
+    </div>
+  </div>
+
+  <!-- Ожидание одобрения -->
+  <div id="view-pending" class="center-screen hidden">
+    <div style="display:flex; justify-content:center; margin-bottom:14px;">
+      <button type="button" class="btn btn-sm btn-secondary lang-toggle-btn" onclick="toggleLang()">EN</button>
+    </div>
+    <h2 id="pending-title">Заявка на рассмотрении</h2>
+    <p id="pending-desc">Тренер скоро подтвердит ваш доступ. После этого здесь откроется расписание.</p>
+    <button class="btn btn-secondary" id="btn-check-status" onclick="initApp()">Проверить статус</button>
+  </div>
+
+  <!-- Удалён / заблокирован -->
+  <div id="view-deleted" class="center-screen hidden">
+    <div style="display:flex; justify-content:center; margin-bottom:14px;">
+      <button type="button" class="btn btn-sm btn-secondary lang-toggle-btn" onclick="toggleLang()">EN</button>
+    </div>
+    <h2 id="deleted-title">Доступ ограничен</h2>
+    <p id="deleted-desc">Ваш доступ был закрыт тренером. Вы можете отправить повторный запрос на доступ.</p>
+    <button class="btn btn-primary" id="btn-reapply" onclick="reapplyRegistration()">Подать заявку повторно</button>
+  </div>
+
+  <!-- ИНТЕРФЕЙС КЛИЕНТА -->
+  <div id="view-client" class="hidden">
+    <div class="header">
+      <div>
+        <h1 id="client-header-title">Запись на тренировку</h1>
+        <div id="client-trainer-sub" style="font-size:12px; color:var(--muted); margin-top:2px;"></div>
+      </div>
+      <div class="header-actions">
+        <button type="button" class="btn btn-sm btn-secondary lang-toggle-btn" onclick="toggleLang()">EN</button>
+        <span class="role-badge" id="client-name-badge"></span>
+      </div>
+    </div>
+
+    <div id="client-my-bookings"></div>
+
+    <div class="section-title" id="client-choose-date-title">Выберите дату</div>
+    <div class="dates-scroll" id="client-dates"></div>
+
+    <div class="section-title" id="client-free-slots-title">Свободное время</div>
+    <div class="slots-grid" id="client-slots"></div>
+  </div>
+
+  <!-- ИНТЕРФЕЙС ТРЕНЕРА -->
+  <div id="view-trainer" class="hidden">
+    <div class="header">
+      <h1>Кабинет тренера</h1>
+      <span class="role-badge" id="trainer-header-badge">Тренер</span>
+    </div>
+
+    <div class="tabs">
+      <button class="tab-btn active" id="tab-schedule" onclick="switchTrainerTab('schedule')">График</button>
+      <button class="tab-btn" id="tab-all-bookings" onclick="switchTrainerTab('all-bookings')">Записи</button>
+      <button class="tab-btn" id="tab-clients" onclick="switchTrainerTab('clients')">
+        Клиенты <span id="pending-badge" class="badge hidden">0</span>
+      </button>
+      <button class="tab-btn" id="tab-settings" onclick="switchTrainerTab('settings')">Настройки</button>
+    </div>
+
+    <!-- Вкладка: Расписание -->
+    <div id="trainer-schedule-tab">
+      <div class="dates-scroll" id="trainer-dates"></div>
+      <div style="margin-bottom: 12px;">
+        <button class="btn btn-amber" onclick="openCloseFullDayModal()">Закрыть весь день</button>
+      </div>
+      <div id="trainer-slots-list"></div>
+    </div>
+
+    <!-- Вкладка: Клиенты -->
+    <div id="trainer-clients-tab" class="hidden">
+      <div class="section-title">Новые заявки</div>
+      <div id="pending-clients-list"></div>
+
+      <div class="section-title">Активные клиенты</div>
+      <div id="approved-clients-list"></div>
+    </div>
+
+    <!-- Вкладка: Все предстоящие записи -->
+    <div id="trainer-all-bookings-tab" class="hidden">
+      <div id="all-bookings-list"></div>
+    </div>
+
+    <!-- Вкладка: Настройки тренера и ссылка для клиентов -->
+    <div id="trainer-settings-tab" class="hidden">
+      <div class="card">
+        <div style="font-weight: 700; font-size: 14px; margin-bottom: 6px;">Ссылка для записи ваших клиентов</div>
+        <div style="font-size: 12px; color: var(--muted); margin-bottom: 10px;">
+          Отправьте эту ссылку клиентам — они попадут сразу к вам на анкету и в ваше расписание.
+        </div>
+        <div class="invite-box" id="trainer-invite-link"></div>
+        <button class="btn btn-primary" onclick="copyTrainerInviteLink()">Скопировать ссылку</button>
+      </div>
+
+      <div class="card">
+        <div style="font-weight: 700; font-size: 14px; margin-bottom: 12px;">Параметры расписания</div>
+
+        <div class="field-group">
+          <label class="field-label">Имя в профиле тренера</label>
+          <input type="text" id="set-trainer-name" />
+        </div>
+
+        <div class="grid-2 field-group">
+          <div>
+            <label class="field-label">Начало дня</label>
+            <input type="time" id="set-work-start" />
+          </div>
+          <div>
+            <label class="field-label">Конец дня</label>
+            <input type="time" id="set-work-end" />
+          </div>
+        </div>
+
+        <div class="grid-2 field-group">
+          <div>
+            <label class="field-label">Шаг сетки (мин)</label>
+            <select id="set-step-min">
+              <option value="15">15 мин</option>
+              <option value="30">30 мин</option>
+              <option value="60">60 мин</option>
+            </select>
+          </div>
+          <div>
+            <label class="field-label">Длительность (мин)</label>
+            <select id="set-workout-duration">
+              <option value="30">30 мин</option>
+              <option value="45">45 мин</option>
+              <option value="60">60 мин</option>
+              <option value="90">90 мин</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid-2 field-group">
+          <div>
+            <label class="field-label">Запись минимум за (ч)</label>
+            <input type="number" id="set-min-hours" min="0" max="168" />
+          </div>
+          <div>
+            <label class="field-label">Сплит-тренировки</label>
+            <select id="set-allow-split">
+              <option value="true">Разрешены</option>
+              <option value="false">Только персональные</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <label class="field-label">Запись день в день</label>
+          <select id="set-allow-same-day">
+            <option value="false">Запрещена (со следующего дня)</option>
+            <option value="true">Разрешена</option>
+          </select>
+        </div>
+
+        <button class="btn btn-success" onclick="saveTrainerSettings()">Сохранить настройки</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Модальное окно -->
+<div class="modal-overlay" id="modal-overlay" onclick="closeModal(event)">
+  <div class="modal" onclick="event.stopPropagation()">
+    <div class="modal-header">
+      <h3 id="modal-title">Детали</h3>
+      <button class="modal-close" onclick="closeModal()">&times;</button>
+    </div>
+    <div id="modal-body"></div>
+  </div>
+</div>
+
+<script>
+  const CONFIG = {
+    SUPABASE_URL: 'https://ofzqhzudimltluapqfzo.supabase.co',
+    SUPABASE_ANON_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im9menFoenVkaW1sdGx1YXBxZnpvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY0OTE2MDQsImV4cCI6MjExMjA2NzYwNH0.nmsau0RlP7uItq5KcZ25WU92ypu2n-l5wI-GUe8DzIU',
+    BOT_USERNAME: 'Profitness_bot',
+    WEBHOOK_URL: 'https://profitness.artem19890103.workers.dev',
+    DEV_TRAINER_ID: 1457299337,
+    DEV_CLIENT_ID: 999999999
+  };
+
+  const DEFAULT_TRAINER_SETTINGS = {
+    work_start: '08:00',
+    work_end: '22:00',
+    step_min: 30,
+    workout_duration: 60,
+    min_booking_hours: 12,
+    allow_same_day: false,
+    allow_split: true
+  };
+
+  const tg = window.Telegram?.WebApp;
+  if (tg) {
+    tg.ready();
+    tg.expand();
+    tg.setHeaderColor('#0d1017');
+    tg.setBackgroundColor('#0d1017');
+  }
+
+  const I18N = {
+    ru: {
+      loading: 'Загрузка...',
+      onbSubtitle: 'Создайте свой кабинет тренера и получите личную ссылку для записи клиентов или откройте приложение по приглашению вашего тренера.',
+      onbCreateTitle: 'Создать кабинет тренера',
+      lblTrName: 'Ваше имя *',
+      phTrName: 'Например: Артём Соколов',
+      btnCreateTrainer: 'Создать кабинет и получить ссылку',
+      onbClientHintTitle: 'Вы клиент тренера?',
+      onbClientHintDesc: 'Чтобы записаться на тренировку, перейдите по персональной ссылке, которую отправил вам ваш тренер.',
+      regTitle: 'Запись на тренировки',
+      regTrainerPrefix: 'Тренер:',
+      regSubtitle: 'Заполните короткую анкету, чтобы тренер одобрил доступ и учёл ваши особенности.',
+      lblName: 'Имя и фамилия *',
+      phName: 'Например: Алексей Иванов',
+      lblGoals: 'Цели тренировок',
+      phGoals: 'Похудение, набор массы, выносливость, спина...',
+      lblContra: 'Особенности здоровья',
+      phContra: 'Давление, сердце, грыжи, беременность или «нет»',
+      lblInjuries: 'Травмы и операции',
+      phInjuries: 'Колени, плечо, поясница (когда были) или «нет»',
+      lblExperience: 'Спортивный опыт',
+      phExperience: 'Чем занимались раньше, как давно тренировались в последний раз',
+      btnSubmitReg: 'Отправить анкету и заявку',
+      alertEnterName: 'Введите имя',
+      pendingTitle: 'Заявка на рассмотрении',
+      pendingDesc: 'Тренер скоро подтвердит ваш доступ. После этого здесь откроется расписание.',
+      btnCheckStatus: 'Проверить статус',
+      deletedTitle: 'Доступ ограничен',
+      deletedDesc: 'Ваш доступ был закрыт тренером. Вы можете отправить повторный запрос на доступ.',
+      btnReapply: 'Подать заявку повторно',
+      clientHeader: 'Запись на тренировку',
+      chooseDate: 'Выберите дату',
+      freeSlotsTitle: (min) => `Свободное время (${min} мин)`,
+      noFreeSlots: 'На этот день свободных окон нет.',
+      splitBadge: 'сплит (1/2)',
+      yourBookings: 'Ваши записи',
+      splitWorkout: 'Сплит-тренировка',
+      personalWorkout: 'Персональная',
+      minShort: 'мин',
+      cancelLess12h: 'Отмена &lt;12ч<br>через тренера',
+      messageTrainer: 'Написать тренеру',
+      cancelBtn: 'Отменить',
+      alertCancelTooLate: 'Отменить тренировку можно не позднее чем за 12 часов. Напишите тренеру напрямую.',
+      alertBookTooLate: 'Это время уже недоступно для записи по правилам расписания тренера.',
+      confirmCancel: (dateRu, time) => `Отменить тренировку ${dateRu} в ${time}?`,
+      modalSplitTitle: (dateRu) => `Сплит на ${dateRu}`,
+      modalSplitBody: (time, endTime) => `На время <b>${time} – ${endTime}</b> уже записан один человек, готовый заниматься в паре.<br><br>Присоединиться к сплит-тренировке?`,
+      btnJoinSplit: 'Записаться на сплит',
+      modalBookTitle: (dateRu) => `Запись на ${dateRu}`,
+      modalBookBody: (time, endTime) => `Время: <b>${time} – ${endTime}</b>. Выберите формат тренировки:`,
+      btnBookSolo: 'Персональная (только я)',
+      btnBookSplit: 'Готов на сплит (можно вдвоём)',
+      alertSlotTaken: 'Это время только что заняли. Выберите другое.',
+      defaultClientName: 'Клиент',
+      splitLabel: 'сплит',
+      soloLabel: 'персональная',
+      dow: ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб']
+    },
+    en: {
+      loading: 'Loading...',
+      onbSubtitle: 'Create your coach workspace and get a personal client invite link, or open the app via your coach invite link.',
+      onbCreateTitle: 'Create coach workspace',
+      lblTrName: 'Your name *',
+      phTrName: 'For example: Alex Coach',
+      btnCreateTrainer: 'Create workspace and get link',
+      onbClientHintTitle: 'Are you a client?',
+      onbClientHintDesc: 'To book workouts, open the personal invite link shared by your coach.',
+      regTitle: 'Workout booking',
+      regTrainerPrefix: 'Coach:',
+      regSubtitle: 'Fill out a short form so the coach can approve your access and keep your needs in mind.',
+      lblName: 'Full name *',
+      phName: 'For example: Alex Smith',
+      lblGoals: 'Training goals',
+      phGoals: 'Weight loss, muscle gain, endurance, back health...',
+      lblContra: 'Health conditions',
+      phContra: 'Blood pressure, heart, herniated disc, pregnancy, or "none"',
+      lblInjuries: 'Injuries and surgeries',
+      phInjuries: 'Knees, shoulder, lower back (when they occurred), or "none"',
+      lblExperience: 'Sports experience',
+      phExperience: 'What you did before and when you last trained',
+      btnSubmitReg: 'Submit form and request',
+      alertEnterName: 'Please enter your name',
+      pendingTitle: 'Request under review',
+      pendingDesc: 'The coach will approve your access soon. Once approved, the schedule will appear here.',
+      btnCheckStatus: 'Check status',
+      deletedTitle: 'Access restricted',
+      deletedDesc: 'Your access was closed by the coach. You can submit a new access request.',
+      btnReapply: 'Request access again',
+      clientHeader: 'Book a workout',
+      chooseDate: 'Select a date',
+      freeSlotsTitle: (min) => `Available slots (${min} min)`,
+      noFreeSlots: 'No available slots for this day.',
+      splitBadge: 'split (1/2)',
+      yourBookings: 'Your bookings',
+      splitWorkout: 'Split workout',
+      personalWorkout: 'Personal',
+      minShort: 'min',
+      cancelLess12h: 'Cancel &lt;12h<br>via coach',
+      messageTrainer: 'Message coach',
+      cancelBtn: 'Cancel',
+      alertCancelTooLate: 'Workouts can only be cancelled at least 12 hours in advance. Please message the coach directly.',
+      alertBookTooLate: 'This time slot is no longer bookable according to the coach schedule rules.',
+      confirmCancel: (dateRu, time) => `Cancel workout on ${dateRu} at ${time}?`,
+      modalSplitTitle: (dateRu) => `Split on ${dateRu}`,
+      modalSplitBody: (time, endTime) => `One person is already booked for <b>${time} – ${endTime}</b> and is open to training together.<br><br>Join the split workout?`,
+      btnJoinSplit: 'Join split workout',
+      modalBookTitle: (dateRu) => `Book for ${dateRu}`,
+      modalBookBody: (time, endTime) => `Time: <b>${time} – ${endTime}</b>. Choose a workout format:`,
+      btnBookSolo: 'Personal (just me)',
+      btnBookSplit: 'Open to split (up to 2 people)',
+      alertSlotTaken: 'This slot was just booked. Please choose another time.',
+      defaultClientName: 'Client',
+      splitLabel: 'split',
+      soloLabel: 'personal',
+      dow: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+    }
+  };
+
+  function getInitialLang() {
+    const saved = localStorage.getItem('profitness_lang');
+    if (saved === 'ru' || saved === 'en') return saved;
+    const tgLang = tg?.initDataUnsafe?.user?.language_code || navigator.language || '';
+    return String(tgLang).toLowerCase().startsWith('ru') ? 'ru' : 'en';
+  }
+
+  let currentLang = getInitialLang();
+  const t = (key) => (I18N[currentLang] && I18N[currentLang][key]) || I18N.ru[key] || key;
+
+  const db = window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY);
+
+  let currentUser = null;
+  let activeTrainer = null; // объект тренера (для клиента или для самого тренера)
+  let isTrainerMode = false;
+  let selectedDate = formatDateLocal(new Date());
+  let dayBookings = [];
+  let allClients = [];
+
+  function getTrainerConfig() {
+    return {
+      ...DEFAULT_TRAINER_SETTINGS,
+      ...(activeTrainer || {}),
+      step_min: Number(activeTrainer?.step_min) || DEFAULT_TRAINER_SETTINGS.step_min,
+      workout_duration: Number(activeTrainer?.workout_duration) || DEFAULT_TRAINER_SETTINGS.workout_duration,
+      min_booking_hours: Number(activeTrainer?.min_booking_hours ?? DEFAULT_TRAINER_SETTINGS.min_booking_hours),
+      allow_same_day: Boolean(activeTrainer?.allow_same_day),
+      allow_split: activeTrainer?.allow_split !== undefined ? Boolean(activeTrainer.allow_split) : DEFAULT_TRAINER_SETTINGS.allow_split
+    };
+  }
+
+  function applyTranslations() {
+    document.documentElement.lang = currentLang;
+    const nextLabel = currentLang === 'ru' ? 'EN' : 'RU';
+    document.querySelectorAll('.lang-toggle-btn').forEach(btn => { btn.textContent = nextLabel; });
+
+    document.getElementById('loading-text').textContent = t('loading');
+    document.getElementById('onb-subtitle').textContent = t('onbSubtitle');
+    document.getElementById('onb-create-title').textContent = t('onbCreateTitle');
+    document.getElementById('lbl-tr-name').textContent = t('lblTrName');
+    document.getElementById('onb-trainer-name').placeholder = t('phTrName');
+    document.getElementById('btn-create-trainer').textContent = t('btnCreateTrainer');
+    document.getElementById('onb-client-hint-title').textContent = t('onbClientHintTitle');
+    document.getElementById('onb-client-hint-desc').textContent = t('onbClientHintDesc');
+
+    document.getElementById('reg-title').textContent = t('regTitle');
+    document.getElementById('reg-subtitle').textContent = t('regSubtitle');
+    document.getElementById('lbl-reg-name').textContent = t('lblName');
+    document.getElementById('reg-name').placeholder = t('phName');
+    document.getElementById('lbl-reg-goals').textContent = t('lblGoals');
+    document.getElementById('reg-goals').placeholder = t('phGoals');
+    document.getElementById('lbl-reg-contra').textContent = t('lblContra');
+    document.getElementById('reg-contra').placeholder = t('phContra');
+    document.getElementById('lbl-reg-injuries').textContent = t('lblInjuries');
+    document.getElementById('reg-injuries').placeholder = t('phInjuries');
+    document.getElementById('lbl-reg-experience').textContent = t('lblExperience');
+    document.getElementById('reg-experience').placeholder = t('phExperience');
+    document.getElementById('btn-submit-reg').textContent = t('btnSubmitReg');
+
+    if (activeTrainer) {
+      document.getElementById('reg-trainer-caption').textContent = `${t('regTrainerPrefix')} ${activeTrainer.name}`;
+      document.getElementById('client-trainer-sub').textContent = `${t('regTrainerPrefix')} ${activeTrainer.name}`;
+    }
+
+    document.getElementById('pending-title').textContent = t('pendingTitle');
+    document.getElementById('pending-desc').textContent = t('pendingDesc');
+    document.getElementById('btn-check-status').textContent = t('btnCheckStatus');
+
+    document.getElementById('deleted-title').textContent = t('deletedTitle');
+    document.getElementById('deleted-desc').textContent = t('deletedDesc');
+    document.getElementById('btn
