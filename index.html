@@ -5,7 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Profitness — Конструктор записи</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <style>
     :root {
       --bg: #0d1017;
@@ -298,28 +297,9 @@
     .center-screen p { color: var(--muted); font-size: 14px; line-height: 1.5; margin-bottom: 18px; }
 
     .hidden { display: none !important; }
-
-    .dev-bar {
-      background: #1e293b;
-      padding: 8px 12px;
-      font-size: 12px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      border-bottom: 1px solid var(--border);
-    }
   </style>
 </head>
 <body>
-
-<div id="dev-bar" class="dev-bar hidden">
-  <span>Тест в браузере</span>
-  <div style="display:flex; gap:6px;">
-    <button class="btn btn-sm btn-primary" onclick="switchDevRole('trainer')">Тренер</button>
-    <button class="btn btn-sm btn-secondary" onclick="switchDevRole('client')">Клиент по ссылке</button>
-    <button class="btn btn-sm btn-secondary" onclick="switchDevRole('new')">Новый вход</button>
-  </div>
-</div>
 
 <div class="container">
   <!-- Загрузка -->
@@ -327,7 +307,13 @@
     <p id="loading-text">Загрузка...</p>
   </div>
 
-  <!-- Старт без ссылки клиента и не тренер: выбор роли / создание кабинета тренера -->
+  <!-- Ошибка открытия вне Telegram -->
+  <div id="view-auth-error" class="center-screen hidden">
+    <h2>Откройте в Telegram</h2>
+    <p>Для защиты ваших данных приложение работает только при запуске через бота @Profitness_bot.</p>
+  </div>
+
+  <!-- Старт: создание кабинета тренера -->
   <div id="view-onboarding" class="hidden" style="padding: 20px 0;">
     <div class="header" style="margin-bottom: 8px;">
       <h1>Profitness</h1>
@@ -563,12 +549,8 @@
 
 <script>
   const CONFIG = {
-    SUPABASE_URL: 'https://ofzqhzudimltluapqfzo.supabase.co',
-    SUPABASE_ANON_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im9menFoenVkaW1sdGx1YXBxZnpvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY0OTE2MDQsImV4cCI6MjExMjA2NzYwNH0.nmsau0RlP7uItq5KcZ25WU92ypu2n-l5wI-GUe8DzIU',
     BOT_USERNAME: 'Profitness_bot',
-    WEBHOOK_URL: 'https://profitness.artem19890103.workers.dev',
-    DEV_TRAINER_ID: 1457299337,
-    DEV_CLIENT_ID: 999999999
+    API_URL: 'https://profitness.artem19890103.workers.dev'
   };
 
   const DEFAULT_TRAINER_SETTINGS = {
@@ -587,6 +569,23 @@
     tg.expand();
     tg.setHeaderColor('#0d1017');
     tg.setBackgroundColor('#0d1017');
+  }
+
+  async function api(action, payload = {}) {
+    const res = await fetch(CONFIG.API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action,
+        initData: tg?.initData || '',
+        ...payload
+      })
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data?.error || `HTTP ${res.status}`);
+    }
+    return data;
   }
 
   const I18N = {
@@ -644,8 +643,6 @@
       btnBookSplit: 'Готов на сплит (можно вдвоём)',
       alertSlotTaken: 'Это время только что заняли. Выберите другое.',
       defaultClientName: 'Клиент',
-      splitLabel: 'сплит',
-      soloLabel: 'персональная',
       dow: ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб']
     },
     en: {
@@ -702,8 +699,6 @@
       btnBookSplit: 'Open to split (up to 2 people)',
       alertSlotTaken: 'This slot was just booked. Please choose another time.',
       defaultClientName: 'Client',
-      splitLabel: 'split',
-      soloLabel: 'personal',
       dow: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
     }
   };
@@ -718,10 +713,8 @@
   let currentLang = getInitialLang();
   const t = (key) => (I18N[currentLang] && I18N[currentLang][key]) || I18N.ru[key] || key;
 
-  const db = window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY);
-
   let currentUser = null;
-  let activeTrainer = null; // объект тренера (для клиента или для самого тренера)
+  let activeTrainer = null;
   let isTrainerMode = false;
   let selectedDate = formatDateLocal(new Date());
   let dayBookings = [];
@@ -790,19 +783,12 @@
     localStorage.setItem('profitness_lang', currentLang);
     applyTranslations();
 
-    if (!isTrainerMode && activeTrainer && currentUser?.id) {
-      await db.from('users')
-        .update({ lang: currentLang })
-        .eq('trainer_tg_id', activeTrainer.tg_id)
-        .eq('tg_id', currentUser.id);
+    if (!isTrainerMode && activeTrainer) {
+      await api('update_client_lang', { trainer_tg_id: activeTrainer.tg_id, lang: currentLang }).catch(() => {});
     }
 
     if (!document.getElementById('view-client').classList.contains('hidden')) {
-      await Promise.all([
-        renderDatesStrip('client-dates', loadClientDay),
-        loadClientDay(),
-        loadClientUpcoming()
-      ]);
+      await refreshClientScreen();
     }
   }
 
@@ -810,40 +796,11 @@
     const raw = tg?.initDataUnsafe?.start_param
       || new URLSearchParams(window.location.search).get('tgWebAppStartParam')
       || new URLSearchParams(window.location.search).get('startapp')
-      || localStorage.getItem('dev_start_param')
       || '';
     const match = String(raw).match(/tr_(\d+)/);
     return match ? Number(match[1]) : null;
   }
 
-  function getTgUser() {
-    if (tg?.initDataUnsafe?.user) {
-      return tg.initDataUnsafe.user;
-    }
-    document.getElementById('dev-bar').classList.remove('hidden');
-    const savedRole = localStorage.getItem('dev_role') || 'new';
-    if (savedRole === 'trainer') {
-      return { id: CONFIG.DEV_TRAINER_ID, first_name: 'Тренер Тест', username: 'coach_dev' };
-    }
-    if (savedRole === 'client') {
-      return { id: CONFIG.DEV_CLIENT_ID, first_name: 'Клиент Тест', username: 'client_dev', language_code: 'ru' };
-    }
-    return { id: 777888999, first_name: 'Новый Пользователь', username: 'new_dev', language_code: 'ru' };
-  }
-
-  function switchDevRole(role) {
-    localStorage.setItem('dev_role', role);
-    if (role === 'client') {
-      localStorage.setItem('dev_start_param', `tr_${CONFIG.DEV_TRAINER_ID}`);
-    } else {
-      localStorage.removeItem('dev_start_param');
-    }
-    location.reload();
-  }
-
-  // =========================================================================
-  // УТИЛИТЫ ВРЕМЕНИ И БЕЗОПАСНОСТИ
-  // =========================================================================
   function formatDateLocal(date) {
     const y = date.getFullYear();
     const m = String(date.getMonth() + 1).padStart(2, '0');
@@ -914,164 +871,100 @@
     });
   }
 
-  function notifyWorker(action, payload) {
-    if (!CONFIG.WEBHOOK_URL) return Promise.resolve();
-    return fetch(CONFIG.WEBHOOK_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        action,
-        trainer_tg_id: activeTrainer?.tg_id,
-        initData: tg?.initData || '',
-        ...payload
-      })
-    }).catch(err => console.warn('Notify skipped:', err));
-  }
-
-  // =========================================================================
-  // РОУТИНГ И СОЗДАНИЕ КАБИНЕТА ТРЕНЕРА
-  // =========================================================================
   function showView(id) {
-    ['view-loading', 'view-onboarding', 'view-register', 'view-pending', 'view-deleted', 'view-client', 'view-trainer']
+    ['view-loading', 'view-auth-error', 'view-onboarding', 'view-register', 'view-pending', 'view-deleted', 'view-client', 'view-trainer']
       .forEach(v => document.getElementById(v).classList.add('hidden'));
     document.getElementById(id).classList.remove('hidden');
   }
 
+  // =========================================================================
+  // ИНИЦИАЛИЗАЦИЯ
+  // =========================================================================
   async function initApp() {
-    currentUser = getTgUser();
+    currentUser = tg?.initDataUnsafe?.user || null;
     applyTranslations();
-    showView('view-loading');
 
+    if (!tg?.initData) {
+      showView('view-auth-error');
+      return;
+    }
+
+    showView('view-loading');
     const startTrainerId = extractStartParam();
 
-    // 1. Если открыли по ссылке конкретного тренера — загружаем его профиль и ведём клиента
-    if (startTrainerId) {
-      const { data: tr, error: trErr } = await db
-        .from('trainers')
-        .select('*')
-        .eq('tg_id', startTrainerId)
-        .eq('is_active', true)
-        .maybeSingle();
+    try {
+      const res = await api('bootstrap', { start_trainer_id: startTrainerId });
 
-      if (trErr || !tr) {
+      if (res.mode === 'not_found') {
         alert('Тренер по этой ссылке не найден или неактивен.');
         showView('view-onboarding');
         return;
       }
 
-      activeTrainer = tr;
-      isTrainerMode = false;
-      applyTranslations();
+      if (res.mode === 'client') {
+        activeTrainer = res.trainer;
+        isTrainerMode = false;
+        applyTranslations();
 
-      const { data: clientRow, error: cErr } = await db
-        .from('users')
-        .select('*')
-        .eq('trainer_tg_id', activeTrainer.tg_id)
-        .eq('tg_id', currentUser.id)
-        .maybeSingle();
+        const clientRow = res.client;
+        if (!clientRow) {
+          document.getElementById('reg-name').value = [currentUser?.first_name, currentUser?.last_name].filter(Boolean).join(' ');
+          showView('view-register');
+          return;
+        }
+        if (clientRow.status === 'pending') return showView('view-pending');
+        if (clientRow.status === 'deleted') return showView('view-deleted');
 
-      if (cErr) {
-        alert('Ошибка подключения к базе.');
+        if (clientRow.lang !== currentLang) {
+          api('update_client_lang', { trainer_tg_id: activeTrainer.tg_id, lang: currentLang }).catch(() => {});
+        }
+
+        const cfg = getTrainerConfig();
+        const startDateObj = new Date();
+        if (!cfg.allow_same_day) startDateObj.setDate(startDateObj.getDate() + 1);
+        selectedDate = formatDateLocal(startDateObj);
+
+        document.getElementById('client-name-badge').textContent = clientRow.name;
+        showView('view-client');
+        await refreshClientScreen();
         return;
       }
 
-      if (!clientRow) {
-        document.getElementById('reg-name').value = [currentUser.first_name, currentUser.last_name].filter(Boolean).join(' ');
-        showView('view-register');
+      if (res.mode === 'trainer') {
+        activeTrainer = res.trainer;
+        isTrainerMode = true;
+        selectedDate = formatDateLocal(new Date());
+        document.getElementById('trainer-header-badge').textContent = res.trainer.name;
+        fillTrainerSettingsForm();
+        showView('view-trainer');
+        await refreshTrainerScreen();
         return;
       }
 
-      if (clientRow.status === 'pending') {
-        showView('view-pending');
-        return;
-      }
-      if (clientRow.status === 'deleted') {
-        showView('view-deleted');
-        return;
-      }
-
-      if (clientRow.lang !== currentLang) {
-        await db.from('users')
-          .update({ lang: currentLang })
-          .eq('trainer_tg_id', activeTrainer.tg_id)
-          .eq('tg_id', currentUser.id);
-      }
-
-      const cfg = getTrainerConfig();
-      const startDateObj = new Date();
-      if (!cfg.allow_same_day) {
-        startDateObj.setDate(startDateObj.getDate() + 1);
-      }
-      selectedDate = formatDateLocal(startDateObj);
-      document.getElementById('client-name-badge').textContent = clientRow.name;
-      showView('view-client');
-      await Promise.all([
-        renderDatesStrip('client-dates', loadClientDay),
-        loadClientDay(),
-        loadClientUpcoming()
-      ]);
-      return;
+      document.getElementById('onb-trainer-name').value = [currentUser?.first_name, currentUser?.last_name].filter(Boolean).join(' ');
+      showView('view-onboarding');
+    } catch (err) {
+      alert('Ошибка загрузки: ' + err.message);
     }
-
-    // 2. Без ссылки клиента: проверяем, является ли текущий пользователь тренером
-    const { data: myTrainer } = await db
-      .from('trainers')
-      .select('*')
-      .eq('tg_id', currentUser.id)
-      .maybeSingle();
-
-    if (myTrainer) {
-      activeTrainer = myTrainer;
-      isTrainerMode = true;
-      selectedDate = formatDateLocal(new Date());
-      document.getElementById('trainer-header-badge').textContent = myTrainer.name;
-      fillTrainerSettingsForm();
-      showView('view-trainer');
-      await Promise.all([
-        renderDatesStrip('trainer-dates', loadTrainerDay),
-        loadTrainerDay(),
-        loadClients()
-      ]);
-      return;
-    }
-
-    // 3. Новый вход без ссылки — предлагаем создать кабинет тренера
-    document.getElementById('onb-trainer-name').value = [currentUser.first_name, currentUser.last_name].filter(Boolean).join(' ');
-    showView('view-onboarding');
   }
 
   async function createTrainerAccount() {
     const name = document.getElementById('onb-trainer-name').value.trim();
     if (!name) return alert(t('alertEnterName'));
 
-    const payload = {
-      tg_id: currentUser.id,
-      name,
-      username: currentUser.username || null,
-      ...DEFAULT_TRAINER_SETTINGS,
-      is_active: true
-    };
-
-    const { data, error } = await db
-      .from('trainers')
-      .insert(payload)
-      .select()
-      .single();
-
-    if (error) return alert('Ошибка создания кабинета: ' + error.message);
-
-    activeTrainer = data;
-    isTrainerMode = true;
-    selectedDate = formatDateLocal(new Date());
-    document.getElementById('trainer-header-badge').textContent = data.name;
-    fillTrainerSettingsForm();
-    showView('view-trainer');
-    switchTrainerTab('settings');
-    await Promise.all([
-      renderDatesStrip('trainer-dates', loadTrainerDay),
-      loadTrainerDay(),
-      loadClients()
-    ]);
+    try {
+      const res = await api('create_trainer', { name });
+      activeTrainer = res.trainer;
+      isTrainerMode = true;
+      selectedDate = formatDateLocal(new Date());
+      document.getElementById('trainer-header-badge').textContent = res.trainer.name;
+      fillTrainerSettingsForm();
+      showView('view-trainer');
+      switchTrainerTab('settings');
+      await refreshTrainerScreen();
+    } catch (err) {
+      alert('Ошибка создания кабинета: ' + err.message);
+    }
   }
 
   // =========================================================================
@@ -1081,84 +974,56 @@
     const name = document.getElementById('reg-name').value.trim();
     if (!name) return alert(t('alertEnterName'));
 
-    const goals = document.getElementById('reg-goals').value.trim();
-    const contraindications = document.getElementById('reg-contra').value.trim();
-    const injuries = document.getElementById('reg-injuries').value.trim();
-    const experience = document.getElementById('reg-experience').value.trim();
-
-    const { error } = await db.from('users').insert({
-      trainer_tg_id: activeTrainer.tg_id,
-      tg_id: currentUser.id,
-      lang: currentLang,
-      name,
-      username: currentUser.username || null,
-      status: 'pending',
-      goals: goals || null,
-      contraindications: contraindications || null,
-      injuries: injuries || null,
-      experience: experience || null
-    });
-
-    if (error) return alert('Ошибка отправки заявки: ' + error.message);
-
-    await notifyWorker('new_client', {
-      name,
-      username: currentUser.username || '',
-      tg_id: currentUser.id,
-      goals,
-      contraindications,
-      injuries,
-      experience
-    });
-    showView('view-pending');
+    try {
+      await api('register_client', {
+        trainer_tg_id: activeTrainer.tg_id,
+        lang: currentLang,
+        name,
+        goals: document.getElementById('reg-goals').value.trim(),
+        contraindications: document.getElementById('reg-contra').value.trim(),
+        injuries: document.getElementById('reg-injuries').value.trim(),
+        experience: document.getElementById('reg-experience').value.trim()
+      });
+      showView('view-pending');
+    } catch (err) {
+      alert('Ошибка отправки заявки: ' + err.message);
+    }
   }
 
   async function reapplyRegistration() {
-    const name = [currentUser.first_name, currentUser.last_name].filter(Boolean).join(' ') || t('defaultClientName');
-    const { error } = await db
-      .from('users')
-      .update({ status: 'pending', lang: currentLang, username: currentUser.username || null })
-      .eq('trainer_tg_id', activeTrainer.tg_id)
-      .eq('tg_id', currentUser.id);
-
-    if (error) return alert('Ошибка: ' + error.message);
-
-    await notifyWorker('new_client', {
-      name,
-      username: currentUser.username || '',
-      tg_id: currentUser.id
-    });
-    showView('view-pending');
+    const name = [currentUser?.first_name, currentUser?.last_name].filter(Boolean).join(' ') || t('defaultClientName');
+    try {
+      await api('register_client', {
+        trainer_tg_id: activeTrainer.tg_id,
+        lang: currentLang,
+        name
+      });
+      showView('view-pending');
+    } catch (err) {
+      alert('Ошибка: ' + err.message);
+    }
   }
 
   // =========================================================================
-  // ЛЕНТА ДАТ
+  // ОБНОВЛЕНИЕ ДАННЫХ КЛИЕНТА
   // =========================================================================
-  async function renderDatesStrip(containerId, onSelectCallback) {
-    const el = document.getElementById(containerId);
+  function getDatesWindow() {
     const cfg = getTrainerConfig();
-    const daysNames = isTrainerMode ? ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'] : t('dow');
     const dates = [];
     const today = new Date();
     const startOffset = isTrainerMode ? 0 : (cfg.allow_same_day ? 0 : 1);
-
     for (let i = startOffset; i < startOffset + 14; i++) {
       const d = new Date(today);
       d.setDate(today.getDate() + i);
       dates.push({ date: d, iso: formatDateLocal(d) });
     }
+    return dates;
+  }
 
-    const startIso = dates[0].iso;
-    const endIso = dates[dates.length - 1].iso;
-
-    const { data } = await db
-      .from('bookings')
-      .select('date, start_time, duration, is_split, type, client_tg_id')
-      .eq('trainer_tg_id', activeTrainer.tg_id)
-      .gte('date', startIso)
-      .lte('date', endIso);
-
-    const rangeBookings = data || [];
+  function renderDatesHtml(containerId, dates, rangeBookings, onSelectCallback) {
+    const el = document.getElementById(containerId);
+    const cfg = getTrainerConfig();
+    const daysNames = isTrainerMode ? ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'] : t('dow');
     const allSlots = generateAllSlots();
 
     el.innerHTML = dates.map(({ date: d, iso }) => {
@@ -1183,8 +1048,7 @@
       } else {
         const freeSlots = allSlots.filter(slotTime => {
           if (!canBookSlot(iso, slotTime)) return false;
-          const alreadyMine = dayItems.some(b => b.start_time === slotTime && Number(b.client_tg_id) === Number(currentUser.id));
-          if (alreadyMine) return false;
+          if (dayItems.some(b => b.start_time === slotTime && b.is_mine)) return false;
           return !isSlotOverlapping(slotTime, cfg.workout_duration, dayItems);
         });
         if (freeSlots.length === 0) extraClass = 'no-slots';
@@ -1208,9 +1072,23 @@
     });
   }
 
-  // =========================================================================
-  // ЛОГИКА КЛИЕНТА
-  // =========================================================================
+  async function refreshClientScreen() {
+    const dates = getDatesWindow();
+    const today = formatDateLocal(new Date());
+    const res = await api('get_client_data', {
+      trainer_tg_id: activeTrainer.tg_id,
+      date: selectedDate,
+      start_date: dates[0].iso,
+      end_date: dates[dates.length - 1].iso,
+      today
+    });
+
+    dayBookings = res.dayBookings || [];
+    renderDatesHtml('client-dates', dates, res.rangeBookings || [], refreshClientScreen);
+    renderClientUpcoming(res.upcoming || []);
+    renderClientSlots();
+  }
+
   function canBookSlot(dateStr, timeStr) {
     const cfg = getTrainerConfig();
     const todayIso = formatDateLocal(new Date());
@@ -1235,24 +1113,19 @@
   async function cancelClientBooking(id, date, time) {
     if (!canCancelBooking(date, time)) {
       alert(t('alertCancelTooLate'));
-      return loadClientUpcoming();
+      return refreshClientScreen();
     }
     if (!confirm(t('confirmCancel')(formatDateRu(date), time))) return;
 
-    await notifyWorker('delete', {
-      booking_id: id,
-      date,
-      start_time: time,
-      notify_trainer: true,
-      client_name: document.getElementById('client-name-badge').textContent || t('defaultClientName')
-    });
-    await db.from('bookings').delete().eq('id', id).eq('trainer_tg_id', activeTrainer.tg_id);
-
-    await Promise.all([
-      loadClientDay(),
-      loadClientUpcoming(),
-      renderDatesStrip('client-dates', loadClientDay)
-    ]);
+    try {
+      await api('client_cancel', {
+        trainer_tg_id: activeTrainer.tg_id,
+        booking_id: id
+      });
+      await refreshClientScreen();
+    } catch (err) {
+      alert('Ошибка отмены: ' + err.message);
+    }
   }
 
   function getTrainerChatLink() {
@@ -1262,17 +1135,7 @@
     return `tg://user?id=${activeTrainer.tg_id}`;
   }
 
-  async function loadClientUpcoming() {
-    const today = formatDateLocal(new Date());
-    const { data } = await db
-      .from('bookings')
-      .select('*')
-      .eq('trainer_tg_id', activeTrainer.tg_id)
-      .eq('client_tg_id', currentUser.id)
-      .gte('date', today)
-      .order('date', { ascending: true })
-      .order('start_time', { ascending: true });
-
+  function renderClientUpcoming(data) {
     const container = document.getElementById('client-my-bookings');
     if (!data || !data.length) {
       container.innerHTML = '';
@@ -1318,22 +1181,14 @@
     }).join('');
   }
 
-  async function loadClientDay() {
+  function renderClientSlots() {
     const cfg = getTrainerConfig();
     document.getElementById('client-free-slots-title').textContent = t('freeSlotsTitle')(cfg.workout_duration);
 
-    const { data } = await db
-      .from('bookings')
-      .select('start_time, duration, is_split, type, client_tg_id')
-      .eq('trainer_tg_id', activeTrainer.tg_id)
-      .eq('date', selectedDate);
-
-    dayBookings = data || [];
     const allSlots = generateAllSlots();
     const freeSlots = allSlots.filter(slotTime => {
       if (!canBookSlot(selectedDate, slotTime)) return false;
-      const alreadyMine = dayBookings.some(b => b.start_time === slotTime && Number(b.client_tg_id) === Number(currentUser.id));
-      if (alreadyMine) return false;
+      if (dayBookings.some(b => b.start_time === slotTime && b.is_mine)) return false;
       return !isSlotOverlapping(slotTime, cfg.workout_duration, dayBookings);
     });
 
@@ -1390,72 +1245,52 @@
   }
 
   async function createClientBooking(time, isSplit) {
-    const cfg = getTrainerConfig();
     if (!canBookSlot(selectedDate, time)) {
       closeModal();
       alert(t('alertBookTooLate'));
-      return Promise.all([
-        loadClientDay(),
-        renderDatesStrip('client-dates', loadClientDay)
-      ]);
+      return refreshClientScreen();
     }
 
-    const { data: fresh } = await db
-      .from('bookings')
-      .select('start_time, duration, is_split, type')
-      .eq('trainer_tg_id', activeTrainer.tg_id)
-      .eq('date', selectedDate);
-
-    if (isSlotOverlapping(time, cfg.workout_duration, fresh || [])) {
+    try {
+      await api('client_book', {
+        trainer_tg_id: activeTrainer.tg_id,
+        date: selectedDate,
+        start_time: time,
+        is_split: isSplit,
+        lang: currentLang
+      });
       closeModal();
-      alert(t('alertSlotTaken'));
-      return loadClientDay();
+      await refreshClientScreen();
+    } catch (err) {
+      closeModal();
+      if (err.message === 'SLOT_TAKEN') {
+        alert(t('alertSlotTaken'));
+      } else {
+        alert('Ошибка записи: ' + err.message);
+      }
+      await refreshClientScreen();
     }
-
-    const { data: clientProfile } = await db
-      .from('users')
-      .select('name, username')
-      .eq('trainer_tg_id', activeTrainer.tg_id)
-      .eq('tg_id', currentUser.id)
-      .maybeSingle();
-
-    const { data: inserted, error } = await db.from('bookings').insert({
-      trainer_tg_id: activeTrainer.tg_id,
-      date: selectedDate,
-      start_time: time,
-      duration: cfg.workout_duration,
-      client_tg_id: currentUser.id,
-      type: 'workout',
-      is_split: cfg.allow_split ? isSplit : false
-    }).select().single();
-
-    if (error) return alert('Ошибка записи: ' + error.message);
-
-    const clientDisplay = clientProfile?.name || currentUser.first_name || t('defaultClientName');
-    const formatWord = isSplit ? t('splitLabel') : t('soloLabel');
-
-    await notifyWorker('create', {
-      booking_id: inserted.id,
-      date: selectedDate,
-      start_time: time,
-      notify_trainer: true,
-      client_name: `${clientDisplay} (${formatWord})`,
-      client_tg_id: currentUser.id,
-      is_split: isSplit,
-      lang: currentLang
-    });
-
-    closeModal();
-    await Promise.all([
-      loadClientDay(),
-      loadClientUpcoming(),
-      renderDatesStrip('client-dates', loadClientDay)
-    ]);
   }
 
   // =========================================================================
-  // ЛОГИКА ТРЕНЕРА (РАСПИСАНИЕ, КЛИЕНТЫ, НАСТРОЙКИ)
+  // ОБНОВЛЕНИЕ И ЛОГИКА ТРЕНЕРА
   // =========================================================================
+  async function refreshTrainerScreen() {
+    const dates = getDatesWindow();
+    const res = await api('get_trainer_data', {
+      date: selectedDate,
+      start_date: dates[0].iso,
+      end_date: dates[dates.length - 1].iso
+    });
+
+    dayBookings = res.dayBookings || [];
+    allClients = res.clients || [];
+
+    renderDatesHtml('trainer-dates', dates, res.rangeBookings || [], refreshTrainerScreen);
+    renderTrainerDay();
+    renderClients();
+  }
+
   function switchTrainerTab(tab) {
     document.getElementById('tab-schedule').classList.toggle('active', tab === 'schedule');
     document.getElementById('tab-all-bookings').classList.toggle('active', tab === 'all-bookings');
@@ -1467,7 +1302,7 @@
     document.getElementById('trainer-clients-tab').classList.toggle('hidden', tab !== 'clients');
     document.getElementById('trainer-settings-tab').classList.toggle('hidden', tab !== 'settings');
 
-    if (tab === 'clients') loadClients();
+    if (tab === 'clients') refreshTrainerScreen();
     if (tab === 'all-bookings') loadAllUpcomingBookings();
     if (tab === 'settings') fillTrainerSettingsForm();
   }
@@ -1504,118 +1339,95 @@
     const name = document.getElementById('set-trainer-name').value.trim();
     if (!name) return alert('Введите имя');
 
-    const payload = {
-      name,
-      username: currentUser.username || activeTrainer.username || null,
-      work_start: document.getElementById('set-work-start').value || '08:00',
-      work_end: document.getElementById('set-work-end').value || '22:00',
-      step_min: Number(document.getElementById('set-step-min').value) || 30,
-      workout_duration: Number(document.getElementById('set-workout-duration').value) || 60,
-      min_booking_hours: Math.max(0, Number(document.getElementById('set-min-hours').value) || 0),
-      allow_split: document.getElementById('set-allow-split').value === 'true',
-      allow_same_day: document.getElementById('set-allow-same-day').value === 'true'
-    };
+    try {
+      const res = await api('update_trainer_settings', {
+        name,
+        work_start: document.getElementById('set-work-start').value || '08:00',
+        work_end: document.getElementById('set-work-end').value || '22:00',
+        step_min: Number(document.getElementById('set-step-min').value) || 30,
+        workout_duration: Number(document.getElementById('set-workout-duration').value) || 60,
+        min_booking_hours: Math.max(0, Number(document.getElementById('set-min-hours').value) || 0),
+        allow_split: document.getElementById('set-allow-split').value === 'true',
+        allow_same_day: document.getElementById('set-allow-same-day').value === 'true'
+      });
 
-    const { data, error } = await db
-      .from('trainers')
-      .update(payload)
-      .eq('tg_id', activeTrainer.tg_id)
-      .select()
-      .single();
-
-    if (error) return alert('Ошибка сохранения настроек: ' + error.message);
-
-    activeTrainer = data;
-    document.getElementById('trainer-header-badge').textContent = data.name;
-    alert('Настройки сохранены');
-    await Promise.all([
-      renderDatesStrip('trainer-dates', loadTrainerDay),
-      loadTrainerDay()
-    ]);
+      activeTrainer = res.trainer;
+      document.getElementById('trainer-header-badge').textContent = res.trainer.name;
+      alert('Настройки сохранены');
+      await refreshTrainerScreen();
+    } catch (err) {
+      alert('Ошибка сохранения настроек: ' + err.message);
+    }
   }
 
   async function loadAllUpcomingBookings() {
     const today = formatDateLocal(new Date());
-    const { data, error } = await db
-      .from('bookings')
-      .select('*')
-      .eq('trainer_tg_id', activeTrainer.tg_id)
-      .eq('type', 'workout')
-      .gte('date', today)
-      .order('date', { ascending: true })
-      .order('start_time', { ascending: true });
-
     const container = document.getElementById('all-bookings-list');
-    if (error || !data || !data.length) {
-      container.innerHTML = `<div style="color:var(--muted); font-size:14px; text-align:center; padding:24px 0;">Предстоящих записей пока нет</div>`;
-      return;
-    }
+    try {
+      const res = await api('get_all_upcoming', { today });
+      const data = res.bookings || [];
+      if (!data.length) {
+        container.innerHTML = `<div style="color:var(--muted); font-size:14px; text-align:center; padding:24px 0;">Предстоящих записей пока нет</div>`;
+        return;
+      }
 
-    const clientMap = new Map(allClients.map(c => [Number(c.tg_id), c]));
-    const byDate = {};
-    data.forEach(b => {
-      if (!byDate[b.date]) byDate[b.date] = [];
-      byDate[b.date].push(b);
-    });
-
-    const daysRu = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
-
-    container.innerHTML = Object.keys(byDate).map(dateIso => {
-      const [y, m, d] = dateIso.split('-').map(Number);
-      const dow = daysRu[new Date(y, m - 1, d).getDay()];
-      const list = byDate[dateIso];
-
-      const byTime = {};
-      list.forEach(item => {
-        if (!byTime[item.start_time]) byTime[item.start_time] = [];
-        byTime[item.start_time].push(item);
+      const clientMap = new Map(allClients.map(c => [Number(c.tg_id), c]));
+      const byDate = {};
+      data.forEach(b => {
+        if (!byDate[b.date]) byDate[b.date] = [];
+        byDate[b.date].push(b);
       });
 
-      const itemsHtml = Object.keys(byTime).map(time => {
-        const group = byTime[time];
-        const names = group.map(x => escapeHtml(clientMap.get(Number(x.client_tg_id))?.name || 'Клиент')).join(' + ');
-        const isSplit = group.some(x => x.is_split);
-        const subText = isSplit ? `Сплит (${group.length}/2)` : 'Персональная';
+      const daysRu = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
+
+      container.innerHTML = Object.keys(byDate).map(dateIso => {
+        const [y, m, d] = dateIso.split('-').map(Number);
+        const dow = daysRu[new Date(y, m - 1, d).getDay()];
+        const list = byDate[dateIso];
+
+        const byTime = {};
+        list.forEach(item => {
+          if (!byTime[item.start_time]) byTime[item.start_time] = [];
+          byTime[item.start_time].push(item);
+        });
+
+        const itemsHtml = Object.keys(byTime).map(time => {
+          const group = byTime[time];
+          const names = group.map(x => escapeHtml(clientMap.get(Number(x.client_tg_id))?.name || 'Клиент')).join(' + ');
+          const isSplit = group.some(x => x.is_split);
+          const subText = isSplit ? `Сплит (${group.length}/2)` : 'Персональная';
+
+          return `
+            <div class="trainer-slot workout" style="${isSplit ? 'border-left-color: var(--green);' : ''}" onclick="openBookingFromList('${dateIso}', '${time}')">
+              <div class="slot-time">${time}</div>
+              <div class="slot-info">
+                <div class="slot-title">${names}</div>
+                <div class="slot-sub">${subText}</div>
+              </div>
+              <span style="color:var(--muted);">›</span>
+            </div>
+          `;
+        }).join('');
 
         return `
-          <div class="trainer-slot workout" style="${isSplit ? 'border-left-color: var(--green);' : ''}" onclick="openBookingFromList('${dateIso}', '${time}')">
-            <div class="slot-time">${time}</div>
-            <div class="slot-info">
-              <div class="slot-title">${names}</div>
-              <div class="slot-sub">${subText}</div>
-            </div>
-            <span style="color:var(--muted);">›</span>
-          </div>
+          <div class="section-title">${formatDateRu(dateIso)} (${dow})</div>
+          ${itemsHtml}
         `;
       }).join('');
-
-      return `
-        <div class="section-title">${formatDateRu(dateIso)} (${dow})</div>
-        ${itemsHtml}
-      `;
-    }).join('');
+    } catch (err) {
+      container.innerHTML = `<div style="color:var(--red); font-size:13px;">Ошибка загрузки: ${escapeHtml(err.message)}</div>`;
+    }
   }
 
   async function openBookingFromList(dateIso, time) {
     selectedDate = dateIso;
     switchTrainerTab('schedule');
-    await Promise.all([
-      renderDatesStrip('trainer-dates', loadTrainerDay),
-      loadTrainerDay()
-    ]);
+    await refreshTrainerScreen();
     openWorkoutModal(time);
   }
 
-  async function loadTrainerDay() {
+  function renderTrainerDay() {
     const cfg = getTrainerConfig();
-    const { data } = await db
-      .from('bookings')
-      .select('*')
-      .eq('trainer_tg_id', activeTrainer.tg_id)
-      .eq('date', selectedDate)
-      .order('start_time', { ascending: true });
-
-    dayBookings = data || [];
     const clientMap = new Map(allClients.map(c => [Number(c.tg_id), c]));
     const allSlots = generateAllSlots();
     const container = document.getElementById('trainer-slots-list');
@@ -1701,36 +1513,29 @@
   }
 
   async function loadClientHistoryHtml(clientTgId, excludeBookingId = null) {
-    const { data } = await db
-      .from('bookings')
-      .select('id, date, start_time, notes, is_split')
-      .eq('trainer_tg_id', activeTrainer.tg_id)
-      .eq('client_tg_id', clientTgId)
-      .eq('type', 'workout')
-      .not('notes', 'is', null)
-      .neq('notes', '')
-      .order('date', { ascending: false })
-      .order('start_time', { ascending: false })
-      .limit(6);
+    try {
+      const res = await api('get_client_history', { client_tg_id: clientTgId });
+      const items = (res.history || []).filter(x => String(x.id) !== String(excludeBookingId)).slice(0, 5);
+      if (!items.length) {
+        return `<div style="font-size:12px; color:var(--muted); margin-bottom:10px;">Прошлых заметок по тренировкам пока нет</div>`;
+      }
 
-    const items = (data || []).filter(x => String(x.id) !== String(excludeBookingId)).slice(0, 5);
-    if (!items.length) {
-      return `<div style="font-size:12px; color:var(--muted); margin-bottom:10px;">Прошлых заметок по тренировкам пока нет</div>`;
-    }
-
-    return `
-      <div style="background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px;">
-        <div style="font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px; margin-bottom: 6px;">
-          История тренировок (${items.length})
-        </div>
-        ${items.map(h => `
-          <div style="font-size: 12px; padding: 5px 0; border-top: 1px solid rgba(255,255,255,0.05);">
-            <span style="color: var(--accent); font-weight: 600;">${formatDateRu(h.date)}</span>:
-            <span>${escapeHtml(h.notes)}</span>
+      return `
+        <div style="background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px;">
+          <div style="font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px; margin-bottom: 6px;">
+            История тренировок (${items.length})
           </div>
-        `).join('')}
-      </div>
-    `;
+          ${items.map(h => `
+            <div style="font-size: 12px; padding: 5px 0; border-top: 1px solid rgba(255,255,255,0.05);">
+              <span style="color: var(--accent); font-weight: 600;">${formatDateRu(h.date)}</span>:
+              <span>${escapeHtml(h.notes)}</span>
+            </div>
+          `).join('')}
+        </div>
+      `;
+    } catch {
+      return '';
+    }
   }
 
   async function openWorkoutModal(slotTime) {
@@ -1767,7 +1572,7 @@
           <textarea id="workout-notes-${b.id}" placeholder="Упражнения, рабочие веса...">${escapeHtml(b.notes || '')}</textarea>
           <div class="btn-row">
             <button class="btn btn-sm btn-success" style="flex:1;" onclick="saveWorkoutNotes('${b.id}')">Сохранить заметку</button>
-            <button class="btn btn-sm btn-danger" onclick="deleteBookingAsTrainer('${b.id}', '${b.date}', '${b.start_time}')">Отменить</button>
+            <button class="btn btn-sm btn-danger" onclick="deleteBookingAsTrainer('${b.id}')">Отменить</button>
           </div>
         </div>
       `;
@@ -1795,16 +1600,13 @@
 
   async function saveWorkoutNotes(bookingId) {
     const notes = document.getElementById(`workout-notes-${bookingId}`).value.trim();
-    const { error } = await db
-      .from('bookings')
-      .update({ notes })
-      .eq('id', bookingId)
-      .eq('trainer_tg_id', activeTrainer.tg_id);
-
-    if (error) return alert('Ошибка сохранения: ' + error.message);
-
-    closeModal();
-    await loadTrainerDay();
+    try {
+      await api('save_workout_notes', { booking_id: bookingId, notes });
+      closeModal();
+      await refreshTrainerScreen();
+    } catch (err) {
+      alert('Ошибка сохранения: ' + err.message);
+    }
   }
 
   function getApprovedClientsOptionsHtml(excludeTgIds = []) {
@@ -1843,71 +1645,37 @@
   }
 
   async function createBookingAsTrainer(time, isSplit, selectId = 'manual-client-select') {
-    const cfg = getTrainerConfig();
     const sel = document.getElementById(selectId);
     if (!sel || !sel.value) return alert('Выберите клиента');
     const clientTgId = Number(sel.value);
 
-    const { data: fresh } = await db
-      .from('bookings')
-      .select('start_time, duration, is_split, type')
-      .eq('trainer_tg_id', activeTrainer.tg_id)
-      .eq('date', selectedDate);
-
-    if (isSlotOverlapping(time, cfg.workout_duration, fresh || [])) {
+    try {
+      await api('trainer_book', {
+        date: selectedDate,
+        start_time: time,
+        is_split: isSplit,
+        client_tg_id: clientTgId
+      });
       closeModal();
-      alert('Это время уже занято.');
-      return loadTrainerDay();
+      await refreshTrainerScreen();
+    } catch (err) {
+      closeModal();
+      alert(err.message === 'SLOT_TAKEN' ? 'Это время уже занято.' : 'Ошибка записи: ' + err.message);
+      await refreshTrainerScreen();
     }
-
-    const { data: inserted, error } = await db.from('bookings').insert({
-      trainer_tg_id: activeTrainer.tg_id,
-      date: selectedDate,
-      start_time: time,
-      duration: cfg.workout_duration,
-      client_tg_id: clientTgId,
-      type: 'workout',
-      is_split: cfg.allow_split ? isSplit : false
-    }).select().single();
-
-    if (error) return alert('Ошибка записи: ' + error.message);
-
-    const targetClient = allClients.find(c => Number(c.tg_id) === clientTgId);
-    await notifyWorker('trainer_booked', {
-      booking_id: inserted.id,
-      date: selectedDate,
-      start_time: time,
-      is_split: isSplit,
-      client_tg_id: clientTgId,
-      lang: targetClient?.lang || 'ru'
-    });
-
-    closeModal();
-    await Promise.all([
-      loadTrainerDay(),
-      renderDatesStrip('trainer-dates', loadTrainerDay)
-    ]);
   }
 
   async function blockPersonalTime(time, duration) {
     const notes = document.getElementById('personal-note-input').value.trim();
-    const { error } = await db.from('bookings').insert({
-      trainer_tg_id: activeTrainer.tg_id,
-      date: selectedDate,
-      start_time: time,
-      duration,
-      client_tg_id: null,
-      type: 'personal',
-      notes: notes || null
-    });
-
-    if (error) return alert('Ошибка: ' + error.message);
-
-    closeModal();
-    await Promise.all([
-      loadTrainerDay(),
-      renderDatesStrip('trainer-dates', loadTrainerDay)
-    ]);
+    try {
+      await api('trainer_block', {
+        blocks: [{ date: selectedDate, start_time: time, duration, notes }]
+      });
+      closeModal();
+      await refreshTrainerScreen();
+    } catch (err) {
+      alert('Ошибка: ' + err.message);
+    }
   }
 
   function openCloseFullDayModal() {
@@ -1926,15 +1694,8 @@
   async function closeFullDay() {
     const cfg = getTrainerConfig();
     const notes = document.getElementById('full-day-note-input').value.trim();
-    const { data: fresh } = await db
-      .from('bookings')
-      .select('start_time, duration')
-      .eq('trainer_tg_id', activeTrainer.tg_id)
-      .eq('date', selectedDate);
-
-    const existing = fresh || [];
     const allSlots = generateAllSlots();
-    const freeSlots = allSlots.filter(slotTime => !isSlotOverlapping(slotTime, cfg.step_min, existing));
+    const freeSlots = allSlots.filter(slotTime => !isSlotOverlapping(slotTime, cfg.step_min, dayBookings));
 
     if (!freeSlots.length) {
       closeModal();
@@ -1950,31 +1711,22 @@
         last.duration += cfg.step_min;
       } else {
         blocks.push({
+          date: selectedDate,
           start_time: slot,
           endMin: slotMin + cfg.step_min,
-          duration: cfg.step_min
+          duration: cfg.step_min,
+          notes: notes || 'Выходной'
         });
       }
     }
 
-    const rowsToInsert = blocks.map(b => ({
-      trainer_tg_id: activeTrainer.tg_id,
-      date: selectedDate,
-      start_time: b.start_time,
-      duration: b.duration,
-      client_tg_id: null,
-      type: 'personal',
-      notes: notes || 'Выходной'
-    }));
-
-    const { error } = await db.from('bookings').insert(rowsToInsert);
-    if (error) return alert('Ошибка: ' + error.message);
-
-    closeModal();
-    await Promise.all([
-      loadTrainerDay(),
-      renderDatesStrip('trainer-dates', loadTrainerDay)
-    ]);
+    try {
+      await api('trainer_block', { blocks });
+      closeModal();
+      await refreshTrainerScreen();
+    } catch (err) {
+      alert('Ошибка: ' + err.message);
+    }
   }
 
   function openPersonalModal(bookingId) {
@@ -1982,40 +1734,25 @@
     if (!b) return;
     openModal(`Личное время (${b.start_time})`, `
       <p style="color:var(--muted); margin-bottom:14px;">${escapeHtml(b.notes || 'Без комментария')}</p>
-      <button class="btn btn-danger" onclick="deleteBookingAsTrainer('${b.id}', '${b.date}', '${b.start_time}')">Освободить время</button>
+      <button class="btn btn-danger" onclick="deleteBookingAsTrainer('${b.id}')">Освободить время</button>
     `);
   }
 
   let deletingBookingId = null;
 
-  async function deleteBookingAsTrainer(id, date, time) {
+  async function deleteBookingAsTrainer(id) {
     if (String(deletingBookingId) === String(id)) return;
     deletingBookingId = id;
-
-    const booking = dayBookings.find(x => String(x.id) === String(id));
     closeModal();
 
     try {
-      if (booking && booking.type === 'workout' && booking.client_tg_id) {
-        const targetClient = allClients.find(c => Number(c.tg_id) === Number(booking.client_tg_id));
-        await notifyWorker('trainer_delete', {
-          booking_id: id,
-          date,
-          start_time: time,
-          client_tg_id: booking.client_tg_id,
-          lang: targetClient?.lang || 'ru'
-        });
+      await api('trainer_delete_booking', { booking_id: id });
+      await refreshTrainerScreen();
+      if (!document.getElementById('trainer-all-bookings-tab').classList.contains('hidden')) {
+        await loadAllUpcomingBookings();
       }
-
-      await db.from('bookings').delete().eq('id', id).eq('trainer_tg_id', activeTrainer.tg_id);
-
-      await Promise.all([
-        loadTrainerDay(),
-        renderDatesStrip('trainer-dates', loadTrainerDay),
-        !document.getElementById('trainer-all-bookings-tab').classList.contains('hidden')
-          ? loadAllUpcomingBookings()
-          : Promise.resolve()
-      ]);
+    } catch (err) {
+      alert('Ошибка удаления: ' + err.message);
     } finally {
       deletingBookingId = null;
     }
@@ -2024,15 +1761,7 @@
   // =========================================================================
   // КЛИЕНТЫ ТРЕНЕРА
   // =========================================================================
-  async function loadClients() {
-    const { data } = await db
-      .from('users')
-      .select('*')
-      .eq('trainer_tg_id', activeTrainer.tg_id)
-      .order('created_at', { ascending: false });
-
-    allClients = data || [];
-
+  function renderClients() {
     const pending = allClients.filter(c => c.status === 'pending');
     const approved = allClients.filter(c => c.status === 'approved');
 
@@ -2097,48 +1826,33 @@
   }
 
   async function saveClientAnketa(tgId) {
-    const payload = {
-      goals: document.getElementById('edit-goals').value.trim() || null,
-      contraindications: document.getElementById('edit-contra').value.trim() || null,
-      injuries: document.getElementById('edit-injuries').value.trim() || null,
-      experience: document.getElementById('edit-experience').value.trim() || null
-    };
-    const { error } = await db
-      .from('users')
-      .update(payload)
-      .eq('trainer_tg_id', activeTrainer.tg_id)
-      .eq('tg_id', tgId);
-
-    if (error) return alert('Ошибка сохранения: ' + error.message);
-    closeModal();
-    await Promise.all([loadClients(), loadTrainerDay()]);
+    try {
+      await api('save_client_anketa', {
+        client_tg_id: tgId,
+        goals: document.getElementById('edit-goals').value.trim(),
+        contraindications: document.getElementById('edit-contra').value.trim(),
+        injuries: document.getElementById('edit-injuries').value.trim(),
+        experience: document.getElementById('edit-experience').value.trim()
+      });
+      closeModal();
+      await refreshTrainerScreen();
+    } catch (err) {
+      alert('Ошибка сохранения: ' + err.message);
+    }
   }
 
   async function setClientStatus(tgId, status) {
-    await db
-      .from('users')
-      .update({ status })
-      .eq('trainer_tg_id', activeTrainer.tg_id)
-      .eq('tg_id', tgId);
-
-    if (status === 'approved') {
-      const targetClient = allClients.find(c => Number(c.tg_id) === Number(tgId));
-      await notifyWorker('client_approved', {
-        tg_id: tgId,
-        lang: targetClient?.lang || 'ru'
-      });
+    try {
+      await api('set_client_status', { client_tg_id: tgId, status });
+      await refreshTrainerScreen();
+    } catch (err) {
+      alert('Ошибка: ' + err.message);
     }
-    await loadClients();
   }
 
   async function deleteClient(tgId, name) {
     if (!confirm(`Удалить клиента ${name} и закрыть ему доступ?`)) return;
-    await db
-      .from('users')
-      .update({ status: 'deleted' })
-      .eq('trainer_tg_id', activeTrainer.tg_id)
-      .eq('tg_id', tgId);
-    await loadClients();
+    await setClientStatus(tgId, 'deleted');
   }
 
   // =========================================================================
@@ -2158,25 +1872,21 @@
 
   function refreshCurrentView() {
     if (document.getElementById('modal-overlay').classList.contains('open')) return;
-    if (!currentUser || !activeTrainer) return;
+    if (!activeTrainer) return;
 
     if (isTrainerMode && !document.getElementById('view-trainer').classList.contains('hidden')) {
-      loadTrainerDay();
-      loadClients();
-      renderDatesStrip('trainer-dates', loadTrainerDay);
+      refreshTrainerScreen();
       if (!document.getElementById('trainer-all-bookings-tab').classList.contains('hidden')) {
         loadAllUpcomingBookings();
       }
     } else if (!isTrainerMode && !document.getElementById('view-client').classList.contains('hidden')) {
-      loadClientDay();
-      loadClientUpcoming();
-      renderDatesStrip('client-dates', loadClientDay);
+      refreshClientScreen();
     } else if (!isTrainerMode && !document.getElementById('view-pending').classList.contains('hidden')) {
       initApp();
     }
   }
 
-  setInterval(refreshCurrentView, 20000);
+  setInterval(refreshCurrentView, 25000);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') refreshCurrentView();
   });
