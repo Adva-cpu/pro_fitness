@@ -485,7 +485,21 @@
     <div id="trainer-all-bookings-tab" class="hidden">
       <div id="all-bookings-list"></div>
     </div>
-
+<div id="trainer-report-tab" class="hidden">
+      <div class="card">
+        <div class="field-group" style="margin-bottom:10px;">
+          <label class="field-label">Период</label>
+          <select id="report-period" onchange="loadTrainerReport()">
+            <option value="week">Текущая неделя</option>
+            <option value="month" selected>Текущий месяц</option>
+            <option value="prev_month">Прошлый месяц</option>
+          </select>
+        </div>
+        <div id="report-summary"></div>
+      </div>
+      <div class="section-title">По клиентам</div>
+      <div id="report-by-client"></div>
+    </div>
     <div id="trainer-settings-tab" class="hidden">
       <div class="card">
         <div style="font-weight: 700; font-size: 14px; margin-bottom: 6px;">Ссылка для записи ваших клиентов</div>
