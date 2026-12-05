@@ -1,0 +1,601 @@
+const CONFIG = {
+  BOT_USERNAME: 'Profitness_bot',
+  API_URL: 'https://profitness.artem19890103.workers.dev'
+};
+
+const DEFAULT_TRAINER_SETTINGS = {
+  work_start: '08:00',
+  work_end: '22:00',
+  step_min: 30,
+  workout_duration: 60,
+  min_booking_hours: 12,
+  min_cancel_hours: 12,
+  allow_same_day: false,
+  allow_split: true
+};
+
+const tg = window.Telegram?.WebApp;
+if (tg) {
+  tg.ready();
+  tg.expand();
+  tg.setHeaderColor('#0d1017');
+  tg.setBackgroundColor('#0d1017');
+}
+
+async function api(action, payload = {}) {
+  const res = await fetch(CONFIG.API_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      action,
+      initData: tg?.initData || '',
+      ...payload
+    })
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data?.error || `HTTP ${res.status}`);
+  }
+  return data;
+}
+
+const I18N = {
+  ru: {
+    loading: 'Загрузка...',
+    onbSubtitle: 'Создайте свой кабинет тренера и получите личную ссылку для записи клиентов или откройте приложение по приглашению вашего тренера.',
+    onbCreateTitle: 'Создать кабинет тренера',
+    lblTrName: 'Ваше имя *',
+    phTrName: 'Например: Артём Соколов',
+    btnCreateTrainer: 'Создать кабинет и получить ссылку',
+    onbClientHintTitle: 'Вы клиент тренера?',
+    onbClientHintDesc: 'Чтобы записаться на тренировку, перейдите по персональной ссылке, которую отправил вам ваш тренер.',
+    regTitle: 'Запись на тренировки',
+    regTrainerPrefix: 'Тренер:',
+    regSubtitle: 'Заполните короткую анкету, чтобы тренер одобрил доступ и учёл ваши особенности.',
+    lblName: 'Имя и фамилия *',
+    phName: 'Например: Алексей Иванов',
+    lblGoals: 'Цели тренировок',
+    phGoals: 'Похудение, набор массы, выносливость, спина...',
+    lblContra: 'Особенности здоровья',
+    phContra: 'Давление, сердце, грыжи, беременность или «нет»',
+    lblInjuries: 'Травмы и операции',
+    phInjuries: 'Колени, плечо, поясница (когда были) или «нет»',
+    lblExperience: 'Спортивный опыт',
+    phExperience: 'Чем занимались раньше, как давно тренировались в последний раз',
+    btnSubmitReg: 'Отправить анкету и заявку',
+    alertEnterName: 'Введите имя',
+    pendingTitle: 'Заявка на рассмотрении',
+    pendingDesc: 'Тренер скоро подтвердит ваш доступ. После этого здесь откроется расписание.',
+    btnCheckStatus: 'Проверить статус',
+    deletedTitle: 'Доступ ограничен',
+    deletedDesc: 'Ваш доступ был закрыт тренером. Вы можете отправить повторный запрос на доступ.',
+    btnReapply: 'Подать заявку повторно',
+    clientHeader: 'Запись на тренировку',
+    chooseDate: 'Выберите дату',
+    freeSlotsTitle: (min) => `Свободное время (${min} мин)`,
+    noFreeSlots: 'На этот день свободных окон нет.',
+    splitBadge: 'сплит (1/2)',
+    yourBookings: 'Ваши записи',
+    splitWorkout: 'Сплит-тренировка',
+    personalWorkout: 'Персональная',
+    minShort: 'мин',
+    cancelLessHours: (h) => `Отмена &lt;${h}ч<br>через тренера`,
+    messageTrainer: 'Написать тренеру',
+    cancelBtn: 'Отменить',
+    alertCancelTooLate: (h) => `Отменить тренировку можно не позднее чем за ${h} ч. Напишите тренеру напрямую.`,
+    alertBookTooLate: 'Это время уже недоступно для записи по правилам расписания тренера.',
+    confirmCancel: (dateRu, time) => `Отменить тренировку ${dateRu} в ${time}?`,
+    modalSplitTitle: (dateRu) => `Сплит на ${dateRu}`,
+    modalSplitBody: (time, endTime) => `На время <b>${time} – ${endTime}</b> уже записан один человек, готовый заниматься в паре.<br><br>Присоединиться к сплит-тренировке?`,
+    btnJoinSplit: 'Записаться на сплит',
+    modalBookTitle: (dateRu) => `Запись на ${dateRu}`,
+    modalBookBody: (time, endTime) => `Время: <b>${time} – ${endTime}</b>. Выберите формат тренировки:`,
+    btnBookSolo: 'Персональная (только я)',
+    btnBookSplit: 'Готов на сплит (можно вдвоём)',
+    alertSlotTaken: 'Это время только что заняли. Выберите другое.',
+    defaultClientName: 'Клиент',
+    remModalTitle: 'Напоминания о тренировках',
+    remModalDesc: 'Бот заранее пришлёт сообщение в чат перед началом вашей тренировки.',
+    remOff: 'Выключены',
+    rem1h: 'За 1 час до тренировки',
+    rem2h: 'За 2 часа до тренировки',
+    rem3h: 'За 3 часа до тренировки',
+    rem24h: 'За 24 часа (за сутки)',
+    remBadgeOff: '🔕 Выкл',
+    remBadgeHours: (h) => `🔔 ${h} ч`,
+    passTitle: 'Ваш абонемент',
+    passLeft: (n) => `Осталось занятий: ${n}`,
+    passZero: 'Осталось 0 занятий',
+    passPayBtn: 'Оплата и реквизиты',
+    passPayModalTitle: 'Оплата тренировок',
+    dow: ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб']
+  },
+  en: {
+    loading: 'Loading...',
+    onbSubtitle: 'Create your coach workspace and get a personal client invite link, or open the app via your coach invite link.',
+    onbCreateTitle: 'Create coach workspace',
+    lblTrName: 'Your name *',
+    phTrName: 'For example: Alex Coach',
+    btnCreateTrainer: 'Create workspace and get link',
+    onbClientHintTitle: 'Are you a client?',
+    onbClientHintDesc: 'To book workouts, open the personal invite link shared by your coach.',
+    regTitle: 'Workout booking',
+    regTrainerPrefix: 'Coach:',
+    regSubtitle: 'Fill out a short form so the coach can approve your access and keep your needs in mind.',
+    lblName: 'Full name *',
+    phName: 'For example: Alex Smith',
+    lblGoals: 'Training goals',
+    phGoals: 'Weight loss, muscle gain, endurance, back health...',
+    lblContra: 'Health conditions',
+    phContra: 'Blood pressure, heart, herniated disc, pregnancy, or "none"',
+    lblInjuries: 'Injuries and surgeries',
+    phInjuries: 'Knees, shoulder, lower back (when they occurred), or "none"',
+    lblExperience: 'Sports experience',
+    phExperience: 'What you did before and when you last trained',
+    btnSubmitReg: 'Submit form and request',
+    alertEnterName: 'Please enter your name',
+    pendingTitle: 'Request under review',
+    pendingDesc: 'The coach will approve your access soon. Once approved, the schedule will appear here.',
+    btnCheckStatus: 'Check status',
+    deletedTitle: 'Access restricted',
+    deletedDesc: 'Your access was closed by the coach. You can submit a new access request.',
+    btnReapply: 'Request access again',
+    clientHeader: 'Book a workout',
+    chooseDate: 'Select a date',
+    freeSlotsTitle: (min) => `Available slots (${min} min)`,
+    noFreeSlots: 'No available slots for this day.',
+    splitBadge: 'split (1/2)',
+    yourBookings: 'Your bookings',
+    splitWorkout: 'Split workout',
+    personalWorkout: 'Personal',
+    minShort: 'min',
+    cancelLessHours: (h) => `Cancel &lt;${h}h<br>via coach`,
+    messageTrainer: 'Message coach',
+    cancelBtn: 'Cancel',
+    alertCancelTooLate: (h) => `Workouts can only be cancelled at least ${h}h in advance. Please message the coach directly.`,
+    alertBookTooLate: 'This time slot is no longer bookable according to the coach schedule rules.',
+    confirmCancel: (dateRu, time) => `Cancel workout on ${dateRu} at ${time}?`,
+    modalSplitTitle: (dateRu) => `Split on ${dateRu}`,
+    modalSplitBody: (time, endTime) => `One person is already booked for <b>${time} – ${endTime}</b> and is open to training together.<br><br>Join the split workout?`,
+    btnJoinSplit: 'Join split workout',
+    modalBookTitle: (dateRu) => `Book for ${dateRu}`,
+    modalBookBody: (time, endTime) => `Time: <b>${time} – ${endTime}</b>. Choose a workout format:`,
+    btnBookSolo: 'Personal (just me)',
+    btnBookSplit: 'Open to split (up to 2 people)',
+    alertSlotTaken: 'This slot was just booked. Please choose another time.',
+    defaultClientName: 'Client',
+    remModalTitle: 'Workout reminders',
+    remModalDesc: 'The bot will send you a message before your scheduled workout starts.',
+    remOff: 'Off',
+    rem1h: '1 hour before',
+    rem2h: '2 hours before',
+    rem3h: '3 hours before',
+    rem24h: '24 hours before',
+    remBadgeOff: '🔕 Off',
+    remBadgeHours: (h) => `🔔 ${h}h`,
+    passTitle: 'Your workout pass',
+    passLeft: (n) => `Sessions remaining: ${n}`,
+    passZero: '0 sessions remaining',
+    passPayBtn: 'Payment details',
+    passPayModalTitle: 'Workout payment',
+    dow: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+  }
+};
+
+function getInitialLang() {
+  const saved = localStorage.getItem('profitness_lang');
+  if (saved === 'ru' || saved === 'en') return saved;
+  const tgLang = tg?.initDataUnsafe?.user?.language_code || navigator.language || '';
+  return String(tgLang).toLowerCase().startsWith('ru') ? 'ru' : 'en';
+}
+
+let currentLang = getInitialLang();
+const t = (key) => (I18N[currentLang] && I18N[currentLang][key]) || I18N.ru[key] || key;
+
+let currentUser = null;
+let activeTrainer = null;
+let isTrainerMode = false;
+let clientRemindBeforeMin = 120;
+let clientSessionsLeft = 0;
+let selectedDate = formatDateLocal(new Date());
+let dayBookings = [];
+let allClients = [];
+
+function getClientTzOffsetMin() {
+  return -new Date().getTimezoneOffset();
+}
+
+function getTrainerConfig() {
+  return {
+    ...DEFAULT_TRAINER_SETTINGS,
+    ...(activeTrainer || {}),
+    step_min: Number(activeTrainer?.step_min) || DEFAULT_TRAINER_SETTINGS.step_min,
+    workout_duration: Number(activeTrainer?.workout_duration) || DEFAULT_TRAINER_SETTINGS.workout_duration,
+    min_booking_hours: Number(activeTrainer?.min_booking_hours ?? DEFAULT_TRAINER_SETTINGS.min_booking_hours),
+    min_cancel_hours: Number(activeTrainer?.min_cancel_hours ?? DEFAULT_TRAINER_SETTINGS.min_cancel_hours),
+    allow_same_day: Boolean(activeTrainer?.allow_same_day),
+    allow_split: activeTrainer?.allow_split !== undefined ? Boolean(activeTrainer.allow_split) : DEFAULT_TRAINER_SETTINGS.allow_split
+  };
+}
+
+function applyTranslations() {
+  document.documentElement.lang = currentLang;
+  const nextLabel = currentLang === 'ru' ? 'EN' : 'RU';
+  document.querySelectorAll('.lang-toggle-btn').forEach(btn => { btn.textContent = nextLabel; });
+
+  document.getElementById('loading-text').textContent = t('loading');
+  document.getElementById('onb-subtitle').textContent = t('onbSubtitle');
+  document.getElementById('onb-create-title').textContent = t('onbCreateTitle');
+  document.getElementById('lbl-tr-name').textContent = t('lblTrName');
+  document.getElementById('onb-trainer-name').placeholder = t('phTrName');
+  document.getElementById('btn-create-trainer').textContent = t('btnCreateTrainer');
+  document.getElementById('onb-client-hint-title').textContent = t('onbClientHintTitle');
+  document.getElementById('onb-client-hint-desc').textContent = t('onbClientHintDesc');
+
+  document.getElementById('reg-title').textContent = t('regTitle');
+  document.getElementById('reg-subtitle').textContent = t('regSubtitle');
+  document.getElementById('lbl-reg-name').textContent = t('lblName');
+  document.getElementById('reg-name').placeholder = t('phName');
+  document.getElementById('lbl-reg-goals').textContent = t('lblGoals');
+  document.getElementById('reg-goals').placeholder = t('phGoals');
+  document.getElementById('lbl-reg-contra').textContent = t('lblContra');
+  document.getElementById('reg-contra').placeholder = t('phContra');
+  document.getElementById('lbl-reg-injuries').textContent = t('lblInjuries');
+  document.getElementById('reg-injuries').placeholder = t('phInjuries');
+  document.getElementById('lbl-reg-experience').textContent = t('lblExperience');
+  document.getElementById('reg-experience').placeholder = t('phExperience');
+  document.getElementById('btn-submit-reg').textContent = t('btnSubmitReg');
+
+  if (activeTrainer) {
+    document.getElementById('reg-trainer-caption').textContent = `${t('regTrainerPrefix')} ${activeTrainer.name}`;
+    document.getElementById('client-trainer-sub').textContent = `${t('regTrainerPrefix')} ${activeTrainer.name}`;
+  }
+
+  document.getElementById('pending-title').textContent = t('pendingTitle');
+  document.getElementById('pending-desc').textContent = t('pendingDesc');
+  document.getElementById('btn-check-status').textContent = t('btnCheckStatus');
+
+  document.getElementById('deleted-title').textContent = t('deletedTitle');
+  document.getElementById('deleted-desc').textContent = t('deletedDesc');
+  document.getElementById('btn-reapply').textContent = t('btnReapply');
+
+  document.getElementById('client-header-title').textContent = t('clientHeader');
+  document.getElementById('client-choose-date-title').textContent = t('chooseDate');
+  document.getElementById('client-free-slots-title').textContent = t('freeSlotsTitle')(getTrainerConfig().workout_duration);
+  if (typeof updateReminderButtonLabel === 'function') updateReminderButtonLabel();
+  if (typeof renderClientPassCard === 'function') renderClientPassCard();
+}
+
+async function toggleLang() {
+  currentLang = currentLang === 'ru' ? 'en' : 'ru';
+  localStorage.setItem('profitness_lang', currentLang);
+  applyTranslations();
+
+  if (!isTrainerMode && activeTrainer) {
+    await api('update_client_lang', { trainer_tg_id: activeTrainer.tg_id, lang: currentLang }).catch(() => {});
+  }
+
+  if (!document.getElementById('view-client').classList.contains('hidden') && typeof refreshClientScreen === 'function') {
+    await refreshClientScreen();
+  }
+}
+
+function extractStartParam() {
+  const raw = tg?.initDataUnsafe?.start_param
+    || new URLSearchParams(window.location.search).get('tgWebAppStartParam')
+    || new URLSearchParams(window.location.search).get('startapp')
+    || '';
+  const match = String(raw).match(/tr_(\d+)/);
+  return match ? Number(match[1]) : null;
+}
+
+function formatDateLocal(date) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function formatDateRu(isoDate) {
+  if (!isoDate) return '';
+  const [y, m, d] = isoDate.split('-');
+  return `${d}.${m}.${y}`;
+}
+
+function escapeHtml(str) {
+  if (!str) return '';
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function getContactLink(user) {
+  if (!user) return '#';
+  if (user.username) return `https://t.me/${String(user.username).replace(/^@/, '')}`;
+  return `tg://user?id=${user.tg_id}`;
+}
+
+function timeToMin(t) {
+  const [h, m] = String(t).split(':').map(Number);
+  return h * 60 + m;
+}
+
+function minToTime(min) {
+  const h = String(Math.floor(min / 60)).padStart(2, '0');
+  const m = String(min % 60).padStart(2, '0');
+  return `${h}:${m}`;
+}
+
+function generateAllSlots() {
+  const cfg = getTrainerConfig();
+  const slots = [];
+  const start = timeToMin(cfg.work_start);
+  const end = timeToMin(cfg.work_end);
+  for (let m = start; m < end; m += cfg.step_min) {
+    slots.push(minToTime(m));
+  }
+  return slots;
+}
+
+function isSlotOverlapping(slotTime, durationMin, bookings) {
+  const cfg = getTrainerConfig();
+  const candStart = timeToMin(slotTime);
+  const candEnd = candStart + durationMin;
+  const workEnd = timeToMin(cfg.work_end);
+
+  if (candEnd > workEnd) return true;
+
+  const exactBookings = bookings.filter(b => b.start_time === slotTime);
+  if (cfg.allow_split && exactBookings.length === 1 && exactBookings[0].is_split && exactBookings[0].type === 'workout') {
+    return false;
+  }
+
+  return bookings.some(b => {
+    const bStart = timeToMin(b.start_time);
+    const bEnd = bStart + b.duration;
+    return candStart < bEnd && candEnd > bStart;
+  });
+}
+
+function showView(id) {
+  ['view-loading', 'view-auth-error', 'view-onboarding', 'view-register', 'view-pending', 'view-deleted', 'view-client', 'view-trainer']
+    .forEach(v => document.getElementById(v).classList.add('hidden'));
+  document.getElementById(id).classList.remove('hidden');
+}
+
+async function initApp() {
+  currentUser = tg?.initDataUnsafe?.user || null;
+  applyTranslations();
+
+  if (!tg?.initData) {
+    showView('view-auth-error');
+    return;
+  }
+
+  showView('view-loading');
+  const startTrainerId = extractStartParam();
+
+  try {
+    const res = await api('bootstrap', { start_trainer_id: startTrainerId });
+
+    if (res.mode === 'not_found') {
+      alert('Тренер по этой ссылке не найден или неактивен.');
+      showView('view-onboarding');
+      return;
+    }
+
+    if (res.mode === 'client') {
+      activeTrainer = res.trainer;
+      isTrainerMode = false;
+      applyTranslations();
+
+      const clientRow = res.client;
+      if (!clientRow) {
+        document.getElementById('reg-name').value = [currentUser?.first_name, currentUser?.last_name].filter(Boolean).join(' ');
+        showView('view-register');
+        return;
+      }
+      if (clientRow.status === 'pending') return showView('view-pending');
+      if (clientRow.status === 'deleted') return showView('view-deleted');
+
+      clientRemindBeforeMin = clientRow.remind_before_min ?? 120;
+      clientSessionsLeft = Number(clientRow.sessions_left || 0);
+      updateReminderButtonLabel();
+      renderClientPassCard();
+
+      if (clientRow.lang !== currentLang) {
+        api('update_client_lang', { trainer_tg_id: activeTrainer.tg_id, lang: currentLang }).catch(() => {});
+      }
+      if (Number(clientRow.tz_offset_min) !== getClientTzOffsetMin()) {
+        api('update_reminder_settings', {
+          trainer_tg_id: activeTrainer.tg_id,
+          remind_before_min: clientRemindBeforeMin,
+          tz_offset_min: getClientTzOffsetMin()
+        }).catch(() => {});
+      }
+
+      const cfg = getTrainerConfig();
+      const startDateObj = new Date();
+      if (!cfg.allow_same_day) startDateObj.setDate(startDateObj.getDate() + 1);
+      selectedDate = formatDateLocal(startDateObj);
+
+      document.getElementById('client-name-badge').textContent = clientRow.name;
+      showView('view-client');
+      await refreshClientScreen();
+      return;
+    }
+
+    if (res.mode === 'trainer') {
+      activeTrainer = res.trainer;
+      isTrainerMode = true;
+      selectedDate = formatDateLocal(new Date());
+      document.getElementById('trainer-header-badge').textContent = res.trainer.name;
+      fillTrainerSettingsForm();
+      showView('view-trainer');
+      await refreshTrainerScreen();
+      return;
+    }
+
+    document.getElementById('onb-trainer-name').value = [currentUser?.first_name, currentUser?.last_name].filter(Boolean).join(' ');
+    showView('view-onboarding');
+  } catch (err) {
+    alert('Ошибка загрузки: ' + err.message);
+  }
+}
+
+async function createTrainerAccount() {
+  const name = document.getElementById('onb-trainer-name').value.trim();
+  if (!name) return alert(t('alertEnterName'));
+
+  try {
+    const res = await api('create_trainer', { name });
+    activeTrainer = res.trainer;
+    isTrainerMode = true;
+    selectedDate = formatDateLocal(new Date());
+    document.getElementById('trainer-header-badge').textContent = res.trainer.name;
+    fillTrainerSettingsForm();
+    showView('view-trainer');
+    switchTrainerTab('settings');
+    await refreshTrainerScreen();
+  } catch (err) {
+    alert('Ошибка создания кабинета: ' + err.message);
+  }
+}
+
+async function submitRegistration() {
+  const name = document.getElementById('reg-name').value.trim();
+  if (!name) return alert(t('alertEnterName'));
+
+  try {
+    await api('register_client', {
+      trainer_tg_id: activeTrainer.tg_id,
+      lang: currentLang,
+      tz_offset_min: getClientTzOffsetMin(),
+      name,
+      goals: document.getElementById('reg-goals').value.trim(),
+      contraindications: document.getElementById('reg-contra').value.trim(),
+      injuries: document.getElementById('reg-injuries').value.trim(),
+      experience: document.getElementById('reg-experience').value.trim()
+    });
+    showView('view-pending');
+  } catch (err) {
+    alert('Ошибка отправки заявки: ' + err.message);
+  }
+}
+
+async function reapplyRegistration() {
+  const name = [currentUser?.first_name, currentUser?.last_name].filter(Boolean).join(' ') || t('defaultClientName');
+  try {
+    await api('register_client', {
+      trainer_tg_id: activeTrainer.tg_id,
+      lang: currentLang,
+      tz_offset_min: getClientTzOffsetMin(),
+      name
+    });
+    showView('view-pending');
+  } catch (err) {
+    alert('Ошибка: ' + err.message);
+  }
+}
+
+function getDatesWindow() {
+  const cfg = getTrainerConfig();
+  const dates = [];
+  const today = new Date();
+  const startOffset = isTrainerMode ? 0 : (cfg.allow_same_day ? 0 : 1);
+  for (let i = startOffset; i < startOffset + 14; i++) {
+    const d = new Date(today);
+    d.setDate(today.getDate() + i);
+    dates.push({ date: d, iso: formatDateLocal(d) });
+  }
+  return dates;
+}
+
+function renderDatesHtml(containerId, dates, rangeBookings, onSelectCallback) {
+  const el = document.getElementById(containerId);
+  const cfg = getTrainerConfig();
+  const daysNames = isTrainerMode ? ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'] : t('dow');
+  const allSlots = generateAllSlots();
+
+  el.innerHTML = dates.map(({ date: d, iso }) => {
+    const active = iso === selectedDate ? 'active' : '';
+    const dayItems = rangeBookings.filter(b => b.date === iso);
+    let extraClass = '';
+    let dotsHtml = '<div class="date-dots"></div>';
+
+    if (isTrainerMode) {
+      const workoutTimes = new Set(dayItems.filter(b => b.type === 'workout').map(b => b.start_time));
+      const hasFree = allSlots.some(slotTime => !isSlotOverlapping(slotTime, cfg.step_min, dayItems));
+
+      if (workoutTimes.size > 0) {
+        const dots = Array.from(workoutTimes).slice(0, 5).map(slotTime => {
+          const isSp = dayItems.some(b => b.start_time === slotTime && b.is_split);
+          return `<span class="date-dot ${isSp ? 'split' : ''}"></span>`;
+        }).join('');
+        dotsHtml = `<div class="date-dots">${dots}</div>`;
+      } else if (!hasFree && dayItems.length > 0) {
+        dotsHtml = `<div class="date-dots"><span class="date-dot off"></span></div>`;
+      }
+    } else {
+      const freeSlots = allSlots.filter(slotTime => {
+        if (!canBookSlot(iso, slotTime)) return false;
+        if (dayItems.some(b => b.start_time === slotTime && b.is_mine)) return false;
+        return !isSlotOverlapping(slotTime, cfg.workout_duration, dayItems);
+      });
+      if (freeSlots.length === 0) extraClass = 'no-slots';
+    }
+
+    return `
+      <div class="date-chip ${active} ${extraClass}" data-date="${iso}">
+        <div class="dow">${daysNames[d.getDay()]}</div>
+        <div class="day">${d.getDate()}</div>
+        ${dotsHtml}
+      </div>`;
+  }).join('');
+
+  el.querySelectorAll('.date-chip').forEach(chip => {
+    chip.onclick = () => {
+      selectedDate = chip.dataset.date;
+      el.querySelectorAll('.date-chip').forEach(c => c.classList.remove('active'));
+      chip.classList.add('active');
+      onSelectCallback();
+    };
+  });
+}
+
+function openModal(title, html) {
+  document.getElementById('modal-title').textContent = title;
+  document.getElementById('modal-body').innerHTML = html;
+  document.getElementById('modal-overlay').classList.add('open');
+}
+
+function closeModal(e) {
+  if (!e || e.target.id === 'modal-overlay') {
+    document.getElementById('modal-overlay').classList.remove('open');
+  }
+}
+
+function refreshCurrentView() {
+  if (document.getElementById('modal-overlay').classList.contains('open')) return;
+  if (!activeTrainer) return;
+
+  if (isTrainerMode && !document.getElementById('view-trainer').classList.contains('hidden')) {
+    refreshTrainerScreen();
+    if (!document.getElementById('trainer-all-bookings-tab').classList.contains('hidden')) {
+      loadAllUpcomingBookings();
+    }
+  } else if (!isTrainerMode && !document.getElementById('view-client').classList.contains('hidden')) {
+    refreshClientScreen();
+  } else if (!isTrainerMode && !document.getElementById('view-pending').classList.contains('hidden')) {
+    initApp();
+  }
+}
+
+setInterval(refreshCurrentView, 25000);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') refreshCurrentView();
+});
+
+initApp();
