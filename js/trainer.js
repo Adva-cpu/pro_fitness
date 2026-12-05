@@ -350,8 +350,9 @@ async function openWorkoutModal(slotTime) {
         </a>
         <label class="field-label">Что делали на тренировке:</label>
         <textarea id="workout-notes-${b.id}" placeholder="Упражнения, рабочие веса...">${escapeHtml(b.notes || '')}</textarea>
-        <div class="btn-row">
+      <div class="btn-row">
           <button class="btn btn-sm btn-success" style="flex:1;" onclick="saveWorkoutNotes('${b.id}')">Сохранить заметку</button>
+          <button class="btn btn-sm btn-secondary" onclick="openTrainerRescheduleModal('${b.id}', '${b.date}', '${b.start_time}', ${b.duration}, '${clientName}')">Перенести</button>
           <button class="btn btn-sm btn-danger" onclick="deleteBookingAsTrainer('${b.id}')">Отменить</button>
         </div>
       </div>
@@ -633,4 +634,82 @@ async function setClientStatus(tgId, status) {
 async function deleteClient(tgId, name) {
   if (!confirm(`Удалить клиента ${name} и закрыть ему доступ?`)) return;
   await setClientStatus(tgId, 'deleted');
+}
+let trainerRescheduleTarget = null;
+
+async function openTrainerRescheduleModal(bookingId, oldDate, oldTime, duration, clientName) {
+  trainerRescheduleTarget = { bookingId, oldDate, oldTime, duration: Number(duration || 60), clientName };
+  const dates = getDatesWindow();
+  const initialDate = dates.some(d => d.iso === oldDate) ? oldDate : dates[0].iso;
+
+  openModal(`Перенос: ${clientName}`, `
+    <p style="color:var(--muted); font-size:13px; margin-bottom:12px;">
+      Текущее время: <b>${formatDateRu(oldDate)} в ${oldTime}</b>. Выберите новую дату и свободный слот:
+    </p>
+    <div class="field-group">
+      <label class="field-label">Новая дата</label>
+      <select id="tr-resched-date" onchange="loadTrainerRescheduleSlots()">
+        ${dates.map(d => `<option value="${d.iso}" ${d.iso === initialDate ? 'selected' : ''}>${formatDateRu(d.iso)} (${['Вс','Пн','Вт','Ср','Чт','Пт','Сб'][d.date.getDay()]})</option>`).join('')}
+      </select>
+    </div>
+    <div class="field-group">
+      <label class="field-label">Свободное время</label>
+      <div id="tr-resched-slots" class="slots-grid"></div>
+    </div>
+  `);
+
+  await loadTrainerRescheduleSlots();
+}
+
+async function loadTrainerRescheduleSlots() {
+  if (!trainerRescheduleTarget) return;
+  const targetDate = document.getElementById('tr-resched-date').value;
+  const container = document.getElementById('tr-resched-slots');
+  container.innerHTML = `<div style="grid-column:1/-1; color:var(--muted); font-size:13px;">Загрузка слотов...</div>`;
+
+  try {
+    const res = await api('get_trainer_data', {
+      date: targetDate,
+      start_date: targetDate,
+      end_date: targetDate
+    });
+    const bookingsForDay = (res.dayBookings || []).filter(b => String(b.id) !== String(trainerRescheduleTarget.bookingId));
+    const allSlots = generateAllSlots();
+    const freeSlots = allSlots.filter(slotTime => {
+      if (targetDate === trainerRescheduleTarget.oldDate && slotTime === trainerRescheduleTarget.oldTime) return false;
+      return !isSlotOverlapping(slotTime, trainerRescheduleTarget.duration, bookingsForDay);
+    });
+
+    if (!freeSlots.length) {
+      container.innerHTML = `<div style="grid-column:1/-1; color:var(--muted); font-size:13px;">На эту дату свободных окон нет</div>`;
+      return;
+    }
+
+    container.innerHTML = freeSlots.map(time => `
+      <button type="button" class="slot-btn" onclick="submitTrainerReschedule('${targetDate}', '${time}')">${time}</button>
+    `).join('');
+  } catch (err) {
+    container.innerHTML = `<div style="grid-column:1/-1; color:var(--red); font-size:13px;">Ошибка: ${escapeHtml(err.message)}</div>`;
+  }
+}
+
+async function submitTrainerReschedule(newDate, newTime) {
+  if (!trainerRescheduleTarget) return;
+  try {
+    await api('trainer_reschedule', {
+      booking_id: trainerRescheduleTarget.bookingId,
+      new_date: newDate,
+      new_time: newTime
+    });
+    trainerRescheduleTarget = null;
+    selectedDate = newDate;
+    closeModal();
+    await refreshTrainerScreen();
+    if (!document.getElementById('trainer-all-bookings-tab').classList.contains('hidden')) {
+      await loadAllUpcomingBookings();
+    }
+  } catch (err) {
+    alert(err.message === 'SLOT_TAKEN' ? 'Это время только что заняли.' : 'Ошибка переноса: ' + err.message);
+    await loadTrainerRescheduleSlots();
+  }
 }
