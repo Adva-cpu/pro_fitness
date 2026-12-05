@@ -778,4 +778,1410 @@
 
     document.getElementById('deleted-title').textContent = t('deletedTitle');
     document.getElementById('deleted-desc').textContent = t('deletedDesc');
-    document.getElementById('btn
+    document.getElementById('btn-reapply').textContent = t('btnReapply');
+
+    document.getElementById('client-header-title').textContent = t('clientHeader');
+    document.getElementById('client-choose-date-title').textContent = t('chooseDate');
+    document.getElementById('client-free-slots-title').textContent = t('freeSlotsTitle')(getTrainerConfig().workout_duration);
+  }
+
+  async function toggleLang() {
+    currentLang = currentLang === 'ru' ? 'en' : 'ru';
+    localStorage.setItem('profitness_lang', currentLang);
+    applyTranslations();
+
+    if (!isTrainerMode && activeTrainer && currentUser?.id) {
+      await db.from('users')
+        .update({ lang: currentLang })
+        .eq('trainer_tg_id', activeTrainer.tg_id)
+        .eq('tg_id', currentUser.id);
+    }
+
+    if (!document.getElementById('view-client').classList.contains('hidden')) {
+      await Promise.all([
+        renderDatesStrip('client-dates', loadClientDay),
+        loadClientDay(),
+        loadClientUpcoming()
+      ]);
+    }
+  }
+
+  function extractStartParam() {
+    const raw = tg?.initDataUnsafe?.start_param
+      || new URLSearchParams(window.location.search).get('tgWebAppStartParam')
+      || new URLSearchParams(window.location.search).get('startapp')
+      || localStorage.getItem('dev_start_param')
+      || '';
+    const match = String(raw).match(/tr_(\d+)/);
+    return match ? Number(match[1]) : null;
+  }
+
+  function getTgUser() {
+    if (tg?.initDataUnsafe?.user) {
+      return tg.initDataUnsafe.user;
+    }
+    document.getElementById('dev-bar').classList.remove('hidden');
+    const savedRole = localStorage.getItem('dev_role') || 'new';
+    if (savedRole === 'trainer') {
+      return { id: CONFIG.DEV_TRAINER_ID, first_name: 'Тренер Тест', username: 'coach_dev' };
+    }
+    if (savedRole === 'client') {
+      return { id: CONFIG.DEV_CLIENT_ID, first_name: 'Клиент Тест', username: 'client_dev', language_code: 'ru' };
+    }
+    return { id: 777888999, first_name: 'Новый Пользователь', username: 'new_dev', language_code: 'ru' };
+  }
+
+  function switchDevRole(role) {
+    localStorage.setItem('dev_role', role);
+    if (role === 'client') {
+      localStorage.setItem('dev_start_param', `tr_${CONFIG.DEV_TRAINER_ID}`);
+    } else {
+      localStorage.removeItem('dev_start_param');
+    }
+    location.reload();
+  }
+
+  // =========================================================================
+  // УТИЛИТЫ ВРЕМЕНИ И БЕЗОПАСНОСТИ
+  // =========================================================================
+  function formatDateLocal(date) {
+    const y = date.getFullYear();
+    const m = String(date.getMonth() + 1).padStart(2, '0');
+    const d = String(date.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+
+  function formatDateRu(isoDate) {
+    if (!isoDate) return '';
+    const [y, m, d] = isoDate.split('-');
+    return `${d}.${m}.${y}`;
+  }
+
+  function escapeHtml(str) {
+    if (!str) return '';
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function getContactLink(user) {
+    if (!user) return '#';
+    if (user.username) return `https://t.me/${String(user.username).replace(/^@/, '')}`;
+    return `tg://user?id=${user.tg_id}`;
+  }
+
+  function timeToMin(t) {
+    const [h, m] = String(t).split(':').map(Number);
+    return h * 60 + m;
+  }
+
+  function minToTime(min) {
+    const h = String(Math.floor(min / 60)).padStart(2, '0');
+    const m = String(min % 60).padStart(2, '0');
+    return `${h}:${m}`;
+  }
+
+  function generateAllSlots() {
+    const cfg = getTrainerConfig();
+    const slots = [];
+    const start = timeToMin(cfg.work_start);
+    const end = timeToMin(cfg.work_end);
+    for (let m = start; m < end; m += cfg.step_min) {
+      slots.push(minToTime(m));
+    }
+    return slots;
+  }
+
+  function isSlotOverlapping(slotTime, durationMin, bookings) {
+    const cfg = getTrainerConfig();
+    const candStart = timeToMin(slotTime);
+    const candEnd = candStart + durationMin;
+    const workEnd = timeToMin(cfg.work_end);
+
+    if (candEnd > workEnd) return true;
+
+    const exactBookings = bookings.filter(b => b.start_time === slotTime);
+    if (cfg.allow_split && exactBookings.length === 1 && exactBookings[0].is_split && exactBookings[0].type === 'workout') {
+      return false;
+    }
+
+    return bookings.some(b => {
+      const bStart = timeToMin(b.start_time);
+      const bEnd = bStart + b.duration;
+      return candStart < bEnd && candEnd > bStart;
+    });
+  }
+
+  function notifyWorker(action, payload) {
+    if (!CONFIG.WEBHOOK_URL) return Promise.resolve();
+    return fetch(CONFIG.WEBHOOK_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action,
+        trainer_tg_id: activeTrainer?.tg_id,
+        initData: tg?.initData || '',
+        ...payload
+      })
+    }).catch(err => console.warn('Notify skipped:', err));
+  }
+
+  // =========================================================================
+  // РОУТИНГ И СОЗДАНИЕ КАБИНЕТА ТРЕНЕРА
+  // =========================================================================
+  function showView(id) {
+    ['view-loading', 'view-onboarding', 'view-register', 'view-pending', 'view-deleted', 'view-client', 'view-trainer']
+      .forEach(v => document.getElementById(v).classList.add('hidden'));
+    document.getElementById(id).classList.remove('hidden');
+  }
+
+  async function initApp() {
+    currentUser = getTgUser();
+    applyTranslations();
+    showView('view-loading');
+
+    const startTrainerId = extractStartParam();
+
+    // 1. Если открыли по ссылке конкретного тренера — загружаем его профиль и ведём клиента
+    if (startTrainerId) {
+      const { data: tr, error: trErr } = await db
+        .from('trainers')
+        .select('*')
+        .eq('tg_id', startTrainerId)
+        .eq('is_active', true)
+        .maybeSingle();
+
+      if (trErr || !tr) {
+        alert('Тренер по этой ссылке не найден или неактивен.');
+        showView('view-onboarding');
+        return;
+      }
+
+      activeTrainer = tr;
+      isTrainerMode = false;
+      applyTranslations();
+
+      const { data: clientRow, error: cErr } = await db
+        .from('users')
+        .select('*')
+        .eq('trainer_tg_id', activeTrainer.tg_id)
+        .eq('tg_id', currentUser.id)
+        .maybeSingle();
+
+      if (cErr) {
+        alert('Ошибка подключения к базе.');
+        return;
+      }
+
+      if (!clientRow) {
+        document.getElementById('reg-name').value = [currentUser.first_name, currentUser.last_name].filter(Boolean).join(' ');
+        showView('view-register');
+        return;
+      }
+
+      if (clientRow.status === 'pending') {
+        showView('view-pending');
+        return;
+      }
+      if (clientRow.status === 'deleted') {
+        showView('view-deleted');
+        return;
+      }
+
+      if (clientRow.lang !== currentLang) {
+        await db.from('users')
+          .update({ lang: currentLang })
+          .eq('trainer_tg_id', activeTrainer.tg_id)
+          .eq('tg_id', currentUser.id);
+      }
+
+      const cfg = getTrainerConfig();
+      const startDateObj = new Date();
+      if (!cfg.allow_same_day) {
+        startDateObj.setDate(startDateObj.getDate() + 1);
+      }
+      selectedDate = formatDateLocal(startDateObj);
+      document.getElementById('client-name-badge').textContent = clientRow.name;
+      showView('view-client');
+      await Promise.all([
+        renderDatesStrip('client-dates', loadClientDay),
+        loadClientDay(),
+        loadClientUpcoming()
+      ]);
+      return;
+    }
+
+    // 2. Без ссылки клиента: проверяем, является ли текущий пользователь тренером
+    const { data: myTrainer } = await db
+      .from('trainers')
+      .select('*')
+      .eq('tg_id', currentUser.id)
+      .maybeSingle();
+
+    if (myTrainer) {
+      activeTrainer = myTrainer;
+      isTrainerMode = true;
+      selectedDate = formatDateLocal(new Date());
+      document.getElementById('trainer-header-badge').textContent = myTrainer.name;
+      fillTrainerSettingsForm();
+      showView('view-trainer');
+      await Promise.all([
+        renderDatesStrip('trainer-dates', loadTrainerDay),
+        loadTrainerDay(),
+        loadClients()
+      ]);
+      return;
+    }
+
+    // 3. Новый вход без ссылки — предлагаем создать кабинет тренера
+    document.getElementById('onb-trainer-name').value = [currentUser.first_name, currentUser.last_name].filter(Boolean).join(' ');
+    showView('view-onboarding');
+  }
+
+  async function createTrainerAccount() {
+    const name = document.getElementById('onb-trainer-name').value.trim();
+    if (!name) return alert(t('alertEnterName'));
+
+    const payload = {
+      tg_id: currentUser.id,
+      name,
+      username: currentUser.username || null,
+      ...DEFAULT_TRAINER_SETTINGS,
+      is_active: true
+    };
+
+    const { data, error } = await db
+      .from('trainers')
+      .insert(payload)
+      .select()
+      .single();
+
+    if (error) return alert('Ошибка создания кабинета: ' + error.message);
+
+    activeTrainer = data;
+    isTrainerMode = true;
+    selectedDate = formatDateLocal(new Date());
+    document.getElementById('trainer-header-badge').textContent = data.name;
+    fillTrainerSettingsForm();
+    showView('view-trainer');
+    switchTrainerTab('settings');
+    await Promise.all([
+      renderDatesStrip('trainer-dates', loadTrainerDay),
+      loadTrainerDay(),
+      loadClients()
+    ]);
+  }
+
+  // =========================================================================
+  // РЕГИСТРАЦИЯ И ЗАЯВКИ КЛИЕНТА
+  // =========================================================================
+  async function submitRegistration() {
+    const name = document.getElementById('reg-name').value.trim();
+    if (!name) return alert(t('alertEnterName'));
+
+    const goals = document.getElementById('reg-goals').value.trim();
+    const contraindications = document.getElementById('reg-contra').value.trim();
+    const injuries = document.getElementById('reg-injuries').value.trim();
+    const experience = document.getElementById('reg-experience').value.trim();
+
+    const { error } = await db.from('users').insert({
+      trainer_tg_id: activeTrainer.tg_id,
+      tg_id: currentUser.id,
+      lang: currentLang,
+      name,
+      username: currentUser.username || null,
+      status: 'pending',
+      goals: goals || null,
+      contraindications: contraindications || null,
+      injuries: injuries || null,
+      experience: experience || null
+    });
+
+    if (error) return alert('Ошибка отправки заявки: ' + error.message);
+
+    await notifyWorker('new_client', {
+      name,
+      username: currentUser.username || '',
+      tg_id: currentUser.id,
+      goals,
+      contraindications,
+      injuries,
+      experience
+    });
+    showView('view-pending');
+  }
+
+  async function reapplyRegistration() {
+    const name = [currentUser.first_name, currentUser.last_name].filter(Boolean).join(' ') || t('defaultClientName');
+    const { error } = await db
+      .from('users')
+      .update({ status: 'pending', lang: currentLang, username: currentUser.username || null })
+      .eq('trainer_tg_id', activeTrainer.tg_id)
+      .eq('tg_id', currentUser.id);
+
+    if (error) return alert('Ошибка: ' + error.message);
+
+    await notifyWorker('new_client', {
+      name,
+      username: currentUser.username || '',
+      tg_id: currentUser.id
+    });
+    showView('view-pending');
+  }
+
+  // =========================================================================
+  // ЛЕНТА ДАТ
+  // =========================================================================
+  async function renderDatesStrip(containerId, onSelectCallback) {
+    const el = document.getElementById(containerId);
+    const cfg = getTrainerConfig();
+    const daysNames = isTrainerMode ? ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'] : t('dow');
+    const dates = [];
+    const today = new Date();
+    const startOffset = isTrainerMode ? 0 : (cfg.allow_same_day ? 0 : 1);
+
+    for (let i = startOffset; i < startOffset + 14; i++) {
+      const d = new Date(today);
+      d.setDate(today.getDate() + i);
+      dates.push({ date: d, iso: formatDateLocal(d) });
+    }
+
+    const startIso = dates[0].iso;
+    const endIso = dates[dates.length - 1].iso;
+
+    const { data } = await db
+      .from('bookings')
+      .select('date, start_time, duration, is_split, type, client_tg_id')
+      .eq('trainer_tg_id', activeTrainer.tg_id)
+      .gte('date', startIso)
+      .lte('date', endIso);
+
+    const rangeBookings = data || [];
+    const allSlots = generateAllSlots();
+
+    el.innerHTML = dates.map(({ date: d, iso }) => {
+      const active = iso === selectedDate ? 'active' : '';
+      const dayItems = rangeBookings.filter(b => b.date === iso);
+      let extraClass = '';
+      let dotsHtml = '<div class="date-dots"></div>';
+
+      if (isTrainerMode) {
+        const workoutTimes = new Set(dayItems.filter(b => b.type === 'workout').map(b => b.start_time));
+        const hasFree = allSlots.some(slotTime => !isSlotOverlapping(slotTime, cfg.step_min, dayItems));
+
+        if (workoutTimes.size > 0) {
+          const dots = Array.from(workoutTimes).slice(0, 5).map(slotTime => {
+            const isSp = dayItems.some(b => b.start_time === slotTime && b.is_split);
+            return `<span class="date-dot ${isSp ? 'split' : ''}"></span>`;
+          }).join('');
+          dotsHtml = `<div class="date-dots">${dots}</div>`;
+        } else if (!hasFree && dayItems.length > 0) {
+          dotsHtml = `<div class="date-dots"><span class="date-dot off"></span></div>`;
+        }
+      } else {
+        const freeSlots = allSlots.filter(slotTime => {
+          if (!canBookSlot(iso, slotTime)) return false;
+          const alreadyMine = dayItems.some(b => b.start_time === slotTime && Number(b.client_tg_id) === Number(currentUser.id));
+          if (alreadyMine) return false;
+          return !isSlotOverlapping(slotTime, cfg.workout_duration, dayItems);
+        });
+        if (freeSlots.length === 0) extraClass = 'no-slots';
+      }
+
+      return `
+        <div class="date-chip ${active} ${extraClass}" data-date="${iso}">
+          <div class="dow">${daysNames[d.getDay()]}</div>
+          <div class="day">${d.getDate()}</div>
+          ${dotsHtml}
+        </div>`;
+    }).join('');
+
+    el.querySelectorAll('.date-chip').forEach(chip => {
+      chip.onclick = () => {
+        selectedDate = chip.dataset.date;
+        el.querySelectorAll('.date-chip').forEach(c => c.classList.remove('active'));
+        chip.classList.add('active');
+        onSelectCallback();
+      };
+    });
+  }
+
+  // =========================================================================
+  // ЛОГИКА КЛИЕНТА
+  // =========================================================================
+  function canBookSlot(dateStr, timeStr) {
+    const cfg = getTrainerConfig();
+    const todayIso = formatDateLocal(new Date());
+    if (!cfg.allow_same_day && dateStr <= todayIso) return false;
+    if (dateStr < todayIso) return false;
+
+    const [y, m, d] = dateStr.split('-').map(Number);
+    const [hh, mm] = timeStr.split(':').map(Number);
+    const workoutDate = new Date(y, m - 1, d, hh, mm);
+    const diffHours = (workoutDate - new Date()) / (1000 * 60 * 60);
+    return diffHours >= cfg.min_booking_hours;
+  }
+
+  function canCancelBooking(dateStr, timeStr) {
+    const [y, m, d] = dateStr.split('-').map(Number);
+    const [hh, mm] = timeStr.split(':').map(Number);
+    const workoutDate = new Date(y, m - 1, d, hh, mm);
+    const diffHours = (workoutDate - new Date()) / (1000 * 60 * 60);
+    return diffHours >= 12;
+  }
+
+  async function cancelClientBooking(id, date, time) {
+    if (!canCancelBooking(date, time)) {
+      alert(t('alertCancelTooLate'));
+      return loadClientUpcoming();
+    }
+    if (!confirm(t('confirmCancel')(formatDateRu(date), time))) return;
+
+    await notifyWorker('delete', {
+      booking_id: id,
+      date,
+      start_time: time,
+      notify_trainer: true,
+      client_name: document.getElementById('client-name-badge').textContent || t('defaultClientName')
+    });
+    await db.from('bookings').delete().eq('id', id).eq('trainer_tg_id', activeTrainer.tg_id);
+
+    await Promise.all([
+      loadClientDay(),
+      loadClientUpcoming(),
+      renderDatesStrip('client-dates', loadClientDay)
+    ]);
+  }
+
+  function getTrainerChatLink() {
+    if (activeTrainer?.username && String(activeTrainer.username).trim()) {
+      return `https://t.me/${String(activeTrainer.username).trim().replace(/^@/, '')}`;
+    }
+    return `tg://user?id=${activeTrainer.tg_id}`;
+  }
+
+  async function loadClientUpcoming() {
+    const today = formatDateLocal(new Date());
+    const { data } = await db
+      .from('bookings')
+      .select('*')
+      .eq('trainer_tg_id', activeTrainer.tg_id)
+      .eq('client_tg_id', currentUser.id)
+      .gte('date', today)
+      .order('date', { ascending: true })
+      .order('start_time', { ascending: true });
+
+    const container = document.getElementById('client-my-bookings');
+    if (!data || !data.length) {
+      container.innerHTML = '';
+      return;
+    }
+
+    const trainerUrl = getTrainerChatLink();
+
+    container.innerHTML = `<div class="section-title">${t('yourBookings')}</div>` + data.map(b => {
+      const canCancel = canCancelBooking(b.date, b.start_time);
+      const formatLabel = b.is_split ? t('splitWorkout') : t('personalWorkout');
+
+      const cardStyle = b.is_split
+        ? 'border: 1px solid rgba(34, 197, 94, 0.45); border-left: 4px solid var(--green); background: rgba(34, 197, 94, 0.08);'
+        : 'border: 1px solid rgba(59, 130, 246, 0.45); border-left: 4px solid var(--accent); background: rgba(59, 130, 246, 0.09);';
+
+      return `
+        <div class="card" style="${cardStyle}">
+          <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+            <div>
+              <div style="font-weight:700; font-size:15px; color:#fff;">${formatDateRu(b.date)} · ${b.start_time}</div>
+              <div style="font-size:12px; color:${b.is_split ? 'var(--green)' : '#93c5fd'}; font-weight:500; margin-top:2px;">
+                ${formatLabel} • ${b.duration} ${t('minShort')}
+              </div>
+            </div>
+            ${!canCancel
+              ? `<span style="font-size:11px; color:var(--amber); text-align:right; line-height:1.3;">${t('cancelLess12h')}</span>`
+              : ''
+            }
+          </div>
+
+          <div class="btn-row" style="margin-top:12px;">
+            <a href="${trainerUrl}" target="_blank" class="btn btn-sm btn-primary" style="flex:1;">
+              ${t('messageTrainer')}
+            </a>
+            ${canCancel
+              ? `<button class="btn btn-sm btn-danger" onclick="cancelClientBooking('${b.id}', '${b.date}', '${b.start_time}')">${t('cancelBtn')}</button>`
+              : ''
+            }
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  async function loadClientDay() {
+    const cfg = getTrainerConfig();
+    document.getElementById('client-free-slots-title').textContent = t('freeSlotsTitle')(cfg.workout_duration);
+
+    const { data } = await db
+      .from('bookings')
+      .select('start_time, duration, is_split, type, client_tg_id')
+      .eq('trainer_tg_id', activeTrainer.tg_id)
+      .eq('date', selectedDate);
+
+    dayBookings = data || [];
+    const allSlots = generateAllSlots();
+    const freeSlots = allSlots.filter(slotTime => {
+      if (!canBookSlot(selectedDate, slotTime)) return false;
+      const alreadyMine = dayBookings.some(b => b.start_time === slotTime && Number(b.client_tg_id) === Number(currentUser.id));
+      if (alreadyMine) return false;
+      return !isSlotOverlapping(slotTime, cfg.workout_duration, dayBookings);
+    });
+
+    const grid = document.getElementById('client-slots');
+    if (!freeSlots.length) {
+      grid.innerHTML = `<div style="grid-column:1/-1; color:var(--muted); font-size:14px;">${t('noFreeSlots')}</div>`;
+      return;
+    }
+
+    grid.innerHTML = freeSlots.map(slotTime => {
+      const hasSplit = cfg.allow_split && dayBookings.some(b => b.start_time === slotTime && b.is_split && b.type === 'workout');
+      return `
+        <button class="slot-btn" style="${hasSplit ? 'border-color: var(--green); color: var(--green);' : ''}" onclick="confirmClientBooking('${slotTime}', ${hasSplit})">
+          ${slotTime}${hasSplit ? `<div style="font-size:10px; font-weight:500;">${t('splitBadge')}</div>` : ''}
+        </button>`;
+    }).join('');
+  }
+
+  function confirmClientBooking(time, isJoiningSplit) {
+    const cfg = getTrainerConfig();
+    const endTime = minToTime(timeToMin(time) + cfg.workout_duration);
+
+    if (isJoiningSplit) {
+      openModal(t('modalSplitTitle')(formatDateRu(selectedDate)), `
+        <p style="color:var(--muted); margin-bottom:16px;">
+          ${t('modalSplitBody')(time, endTime)}
+        </p>
+        <button class="btn btn-success" onclick="createClientBooking('${time}', true)">${t('btnJoinSplit')}</button>
+      `);
+    } else if (!cfg.allow_split) {
+      openModal(t('modalBookTitle')(formatDateRu(selectedDate)), `
+        <p style="color:var(--muted); margin-bottom:16px;">
+          ${t('modalBookBody')(time, endTime)}
+        </p>
+        <button class="btn btn-primary" onclick="createClientBooking('${time}', false)">
+          ${t('btnBookSolo')}
+        </button>
+      `);
+    } else {
+      openModal(t('modalBookTitle')(formatDateRu(selectedDate)), `
+        <p style="color:var(--muted); margin-bottom:16px;">
+          ${t('modalBookBody')(time, endTime)}
+        </p>
+        <div style="display:flex; flex-direction:column; gap:10px;">
+          <button class="btn btn-primary" onclick="createClientBooking('${time}', false)">
+            ${t('btnBookSolo')}
+          </button>
+          <button class="btn btn-secondary" style="border-color: var(--green); color: var(--green);" onclick="createClientBooking('${time}', true)">
+            ${t('btnBookSplit')}
+          </button>
+        </div>
+      `);
+    }
+  }
+
+  async function createClientBooking(time, isSplit) {
+    const cfg = getTrainerConfig();
+    if (!canBookSlot(selectedDate, time)) {
+      closeModal();
+      alert(t('alertBookTooLate'));
+      return Promise.all([
+        loadClientDay(),
+        renderDatesStrip('client-dates', loadClientDay)
+      ]);
+    }
+
+    const { data: fresh } = await db
+      .from('bookings')
+      .select('start_time, duration, is_split, type')
+      .eq('trainer_tg_id', activeTrainer.tg_id)
+      .eq('date', selectedDate);
+
+    if (isSlotOverlapping(time, cfg.workout_duration, fresh || [])) {
+      closeModal();
+      alert(t('alertSlotTaken'));
+      return loadClientDay();
+    }
+
+    const { data: clientProfile } = await db
+      .from('users')
+      .select('name, username')
+      .eq('trainer_tg_id', activeTrainer.tg_id)
+      .eq('tg_id', currentUser.id)
+      .maybeSingle();
+
+    const { data: inserted, error } = await db.from('bookings').insert({
+      trainer_tg_id: activeTrainer.tg_id,
+      date: selectedDate,
+      start_time: time,
+      duration: cfg.workout_duration,
+      client_tg_id: currentUser.id,
+      type: 'workout',
+      is_split: cfg.allow_split ? isSplit : false
+    }).select().single();
+
+    if (error) return alert('Ошибка записи: ' + error.message);
+
+    const clientDisplay = clientProfile?.name || currentUser.first_name || t('defaultClientName');
+    const formatWord = isSplit ? t('splitLabel') : t('soloLabel');
+
+    await notifyWorker('create', {
+      booking_id: inserted.id,
+      date: selectedDate,
+      start_time: time,
+      notify_trainer: true,
+      client_name: `${clientDisplay} (${formatWord})`,
+      client_tg_id: currentUser.id,
+      is_split: isSplit,
+      lang: currentLang
+    });
+
+    closeModal();
+    await Promise.all([
+      loadClientDay(),
+      loadClientUpcoming(),
+      renderDatesStrip('client-dates', loadClientDay)
+    ]);
+  }
+
+  // =========================================================================
+  // ЛОГИКА ТРЕНЕРА (РАСПИСАНИЕ, КЛИЕНТЫ, НАСТРОЙКИ)
+  // =========================================================================
+  function switchTrainerTab(tab) {
+    document.getElementById('tab-schedule').classList.toggle('active', tab === 'schedule');
+    document.getElementById('tab-all-bookings').classList.toggle('active', tab === 'all-bookings');
+    document.getElementById('tab-clients').classList.toggle('active', tab === 'clients');
+    document.getElementById('tab-settings').classList.toggle('active', tab === 'settings');
+
+    document.getElementById('trainer-schedule-tab').classList.toggle('hidden', tab !== 'schedule');
+    document.getElementById('trainer-all-bookings-tab').classList.toggle('hidden', tab !== 'all-bookings');
+    document.getElementById('trainer-clients-tab').classList.toggle('hidden', tab !== 'clients');
+    document.getElementById('trainer-settings-tab').classList.toggle('hidden', tab !== 'settings');
+
+    if (tab === 'clients') loadClients();
+    if (tab === 'all-bookings') loadAllUpcomingBookings();
+    if (tab === 'settings') fillTrainerSettingsForm();
+  }
+
+  function getTrainerInviteUrl() {
+    return `https://t.me/${CONFIG.BOT_USERNAME}?startapp=tr_${activeTrainer.tg_id}`;
+  }
+
+  function fillTrainerSettingsForm() {
+    if (!activeTrainer) return;
+    const cfg = getTrainerConfig();
+    document.getElementById('trainer-invite-link').textContent = getTrainerInviteUrl();
+    document.getElementById('set-trainer-name').value = activeTrainer.name || '';
+    document.getElementById('set-work-start').value = cfg.work_start;
+    document.getElementById('set-work-end').value = cfg.work_end;
+    document.getElementById('set-step-min').value = String(cfg.step_min);
+    document.getElementById('set-workout-duration').value = String(cfg.workout_duration);
+    document.getElementById('set-min-hours').value = String(cfg.min_booking_hours);
+    document.getElementById('set-allow-split').value = String(cfg.allow_split);
+    document.getElementById('set-allow-same-day').value = String(cfg.allow_same_day);
+  }
+
+  async function copyTrainerInviteLink() {
+    const url = getTrainerInviteUrl();
+    try {
+      await navigator.clipboard.writeText(url);
+      alert('Ссылка скопирована!');
+    } catch {
+      alert(url);
+    }
+  }
+
+  async function saveTrainerSettings() {
+    const name = document.getElementById('set-trainer-name').value.trim();
+    if (!name) return alert('Введите имя');
+
+    const payload = {
+      name,
+      username: currentUser.username || activeTrainer.username || null,
+      work_start: document.getElementById('set-work-start').value || '08:00',
+      work_end: document.getElementById('set-work-end').value || '22:00',
+      step_min: Number(document.getElementById('set-step-min').value) || 30,
+      workout_duration: Number(document.getElementById('set-workout-duration').value) || 60,
+      min_booking_hours: Math.max(0, Number(document.getElementById('set-min-hours').value) || 0),
+      allow_split: document.getElementById('set-allow-split').value === 'true',
+      allow_same_day: document.getElementById('set-allow-same-day').value === 'true'
+    };
+
+    const { data, error } = await db
+      .from('trainers')
+      .update(payload)
+      .eq('tg_id', activeTrainer.tg_id)
+      .select()
+      .single();
+
+    if (error) return alert('Ошибка сохранения настроек: ' + error.message);
+
+    activeTrainer = data;
+    document.getElementById('trainer-header-badge').textContent = data.name;
+    alert('Настройки сохранены');
+    await Promise.all([
+      renderDatesStrip('trainer-dates', loadTrainerDay),
+      loadTrainerDay()
+    ]);
+  }
+
+  async function loadAllUpcomingBookings() {
+    const today = formatDateLocal(new Date());
+    const { data, error } = await db
+      .from('bookings')
+      .select('*')
+      .eq('trainer_tg_id', activeTrainer.tg_id)
+      .eq('type', 'workout')
+      .gte('date', today)
+      .order('date', { ascending: true })
+      .order('start_time', { ascending: true });
+
+    const container = document.getElementById('all-bookings-list');
+    if (error || !data || !data.length) {
+      container.innerHTML = `<div style="color:var(--muted); font-size:14px; text-align:center; padding:24px 0;">Предстоящих записей пока нет</div>`;
+      return;
+    }
+
+    const clientMap = new Map(allClients.map(c => [Number(c.tg_id), c]));
+    const byDate = {};
+    data.forEach(b => {
+      if (!byDate[b.date]) byDate[b.date] = [];
+      byDate[b.date].push(b);
+    });
+
+    const daysRu = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
+
+    container.innerHTML = Object.keys(byDate).map(dateIso => {
+      const [y, m, d] = dateIso.split('-').map(Number);
+      const dow = daysRu[new Date(y, m - 1, d).getDay()];
+      const list = byDate[dateIso];
+
+      const byTime = {};
+      list.forEach(item => {
+        if (!byTime[item.start_time]) byTime[item.start_time] = [];
+        byTime[item.start_time].push(item);
+      });
+
+      const itemsHtml = Object.keys(byTime).map(time => {
+        const group = byTime[time];
+        const names = group.map(x => escapeHtml(clientMap.get(Number(x.client_tg_id))?.name || 'Клиент')).join(' + ');
+        const isSplit = group.some(x => x.is_split);
+        const subText = isSplit ? `Сплит (${group.length}/2)` : 'Персональная';
+
+        return `
+          <div class="trainer-slot workout" style="${isSplit ? 'border-left-color: var(--green);' : ''}" onclick="openBookingFromList('${dateIso}', '${time}')">
+            <div class="slot-time">${time}</div>
+            <div class="slot-info">
+              <div class="slot-title">${names}</div>
+              <div class="slot-sub">${subText}</div>
+            </div>
+            <span style="color:var(--muted);">›</span>
+          </div>
+        `;
+      }).join('');
+
+      return `
+        <div class="section-title">${formatDateRu(dateIso)} (${dow})</div>
+        ${itemsHtml}
+      `;
+    }).join('');
+  }
+
+  async function openBookingFromList(dateIso, time) {
+    selectedDate = dateIso;
+    switchTrainerTab('schedule');
+    await Promise.all([
+      renderDatesStrip('trainer-dates', loadTrainerDay),
+      loadTrainerDay()
+    ]);
+    openWorkoutModal(time);
+  }
+
+  async function loadTrainerDay() {
+    const cfg = getTrainerConfig();
+    const { data } = await db
+      .from('bookings')
+      .select('*')
+      .eq('trainer_tg_id', activeTrainer.tg_id)
+      .eq('date', selectedDate)
+      .order('start_time', { ascending: true });
+
+    dayBookings = data || [];
+    const clientMap = new Map(allClients.map(c => [Number(c.tg_id), c]));
+    const allSlots = generateAllSlots();
+    const container = document.getElementById('trainer-slots-list');
+
+    container.innerHTML = allSlots.map(time => {
+      const exactBookings = dayBookings.filter(b => b.start_time === time);
+
+      if (exactBookings.length > 0) {
+        const first = exactBookings[0];
+        const endTime = minToTime(timeToMin(first.start_time) + first.duration);
+
+        if (first.type === 'workout') {
+          const names = exactBookings.map(b => escapeHtml(clientMap.get(Number(b.client_tg_id))?.name || 'Клиент')).join(' + ');
+          const isSplit = exactBookings.some(b => b.is_split);
+          const subLabel = isSplit ? `Сплит (${exactBookings.length}/2)` : 'Персональная';
+          const hasNote = exactBookings.some(b => b.notes && b.notes.trim().length > 0);
+
+          return `
+            <div class="trainer-slot workout" style="${isSplit ? 'border-left-color: var(--green);' : ''}" onclick="openWorkoutModal('${time}')">
+              <div class="slot-time">${time}</div>
+              <div class="slot-info">
+                <div class="slot-title">${names}</div>
+                <div class="slot-sub">${time} – ${endTime} • ${subLabel}</div>
+                ${hasNote ? `<div class="note-indicator">Есть заметка о тренировке</div>` : ''}
+              </div>
+              <span style="color:var(--muted);">›</span>
+            </div>`;
+        }
+
+        return `
+          <div class="trainer-slot personal" onclick="openPersonalModal('${first.id}')">
+            <div class="slot-time">${time}</div>
+            <div class="slot-info">
+              <div class="slot-title">Личное время</div>
+              <div class="slot-sub">${time} – ${endTime} ${first.notes ? '• ' + escapeHtml(first.notes) : ''}</div>
+            </div>
+            <span style="color:var(--amber);">✕</span>
+          </div>`;
+      }
+
+      const occupiedInside = dayBookings.some(b => {
+        const s = timeToMin(b.start_time);
+        const cur = timeToMin(time);
+        return cur > s && cur < (s + b.duration);
+      });
+      if (occupiedInside) return '';
+
+      const blockedForHour = isSlotOverlapping(time, cfg.workout_duration, dayBookings);
+      return `
+        <div class="trainer-slot ${blockedForHour ? 'blocked-overlap' : ''}" onclick="openFreeSlotModal('${time}', ${blockedForHour})">
+          <div class="slot-time">${time}</div>
+          <div class="slot-info">
+            <div class="slot-title" style="color:var(--muted); font-weight:500;">
+              ${blockedForHour ? 'Автоблок для клиентов' : 'Свободно'}
+            </div>
+          </div>
+          <span style="font-size:12px; color:var(--muted);">+ Открыть</span>
+        </div>`;
+    }).join('');
+  }
+
+  function renderClientAnketaHtml(u) {
+    if (!u) return '';
+    const rows = [
+      { label: 'Цели', val: u.goals },
+      { label: 'Особенности здоровья', val: u.contraindications, warn: true },
+      { label: 'Травмы', val: u.injuries, warn: true },
+      { label: 'Опыт', val: u.experience }
+    ].filter(r => r.val && r.val.trim().length > 0);
+
+    if (!rows.length) return '';
+
+    return `
+      <div style="background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; font-size: 12px; line-height: 1.45;">
+        ${rows.map(r => `
+          <div style="margin-bottom: 4px;">
+            <span style="color: ${r.warn ? 'var(--amber)' : 'var(--muted)'}; font-weight: 600;">${r.label}:</span>
+            <span>${escapeHtml(r.val)}</span>
+          </div>
+        `).join('')}
+      </div>
+    `;
+  }
+
+  async function loadClientHistoryHtml(clientTgId, excludeBookingId = null) {
+    const { data } = await db
+      .from('bookings')
+      .select('id, date, start_time, notes, is_split')
+      .eq('trainer_tg_id', activeTrainer.tg_id)
+      .eq('client_tg_id', clientTgId)
+      .eq('type', 'workout')
+      .not('notes', 'is', null)
+      .neq('notes', '')
+      .order('date', { ascending: false })
+      .order('start_time', { ascending: false })
+      .limit(6);
+
+    const items = (data || []).filter(x => String(x.id) !== String(excludeBookingId)).slice(0, 5);
+    if (!items.length) {
+      return `<div style="font-size:12px; color:var(--muted); margin-bottom:10px;">Прошлых заметок по тренировкам пока нет</div>`;
+    }
+
+    return `
+      <div style="background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px;">
+        <div style="font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px; margin-bottom: 6px;">
+          История тренировок (${items.length})
+        </div>
+        ${items.map(h => `
+          <div style="font-size: 12px; padding: 5px 0; border-top: 1px solid rgba(255,255,255,0.05);">
+            <span style="color: var(--accent); font-weight: 600;">${formatDateRu(h.date)}</span>:
+            <span>${escapeHtml(h.notes)}</span>
+          </div>
+        `).join('')}
+      </div>
+    `;
+  }
+
+  async function openWorkoutModal(slotTime) {
+    const list = dayBookings.filter(x => x.start_time === slotTime && x.type === 'workout');
+    if (!list.length) return;
+
+    const clientMap = new Map(allClients.map(c => [Number(c.tg_id), c]));
+    const endTime = minToTime(timeToMin(slotTime) + list[0].duration);
+    const firstClient = clientMap.get(Number(list[0].client_tg_id));
+    const title = list.length > 1
+      ? `Сплит (${slotTime}–${endTime})`
+      : `${escapeHtml(firstClient?.name || 'Клиент')} (${slotTime}–${endTime})`;
+
+    openModal(title, `<div style="color:var(--muted); font-size:13px; padding:12px 0;">Загрузка карточки и истории...</div>`);
+
+    const blocks = await Promise.all(list.map(async (b, idx) => {
+      const clientObj = clientMap.get(Number(b.client_tg_id));
+      const contactUrl = getContactLink(clientObj || { tg_id: b.client_tg_id });
+      const clientName = escapeHtml(clientObj?.name || 'Клиент');
+      const anketaHtml = renderClientAnketaHtml(clientObj);
+      const historyHtml = await loadClientHistoryHtml(b.client_tg_id, b.id);
+
+      return `
+        <div style="${idx > 0 ? 'margin-top:18px; padding-top:18px; border-top:1px solid var(--border);' : ''}">
+          <div style="font-weight:700; margin-bottom:8px;">
+            ${clientName} ${b.is_split ? '<span style="font-size:11px; color:var(--green);">(Сплит)</span>' : ''}
+          </div>
+          ${anketaHtml}
+          ${historyHtml}
+          <a href="${contactUrl}" target="_blank" class="btn btn-primary" style="margin-bottom:10px;">
+            Написать ${clientName} в Telegram
+          </a>
+          <label class="field-label">Что делали на тренировке:</label>
+          <textarea id="workout-notes-${b.id}" placeholder="Упражнения, рабочие веса...">${escapeHtml(b.notes || '')}</textarea>
+          <div class="btn-row">
+            <button class="btn btn-sm btn-success" style="flex:1;" onclick="saveWorkoutNotes('${b.id}')">Сохранить заметку</button>
+            <button class="btn btn-sm btn-danger" onclick="deleteBookingAsTrainer('${b.id}', '${b.date}', '${b.start_time}')">Отменить</button>
+          </div>
+        </div>
+      `;
+    }));
+
+    let addSecondHtml = '';
+    const cfg = getTrainerConfig();
+    if (cfg.allow_split && list.length === 1 && list[0].is_split) {
+      const options = getApprovedClientsOptionsHtml([Number(list[0].client_tg_id)]);
+      if (options) {
+        addSecondHtml = `
+          <div style="margin-top:18px; padding-top:16px; border-top:1px dashed var(--border);">
+            <div style="font-size:12px; color:var(--green); font-weight:600; margin-bottom:8px;">+ Добавить второго клиента в сплит</div>
+            <div style="display:flex; gap:8px;">
+              <select id="split-second-select" style="flex:1;">${options}</select>
+              <button class="btn btn-sm btn-success" onclick="createBookingAsTrainer('${slotTime}', true, 'split-second-select')">Добавить</button>
+            </div>
+          </div>
+        `;
+      }
+    }
+
+    document.getElementById('modal-body').innerHTML = blocks.join('') + addSecondHtml;
+  }
+
+  async function saveWorkoutNotes(bookingId) {
+    const notes = document.getElementById(`workout-notes-${bookingId}`).value.trim();
+    const { error } = await db
+      .from('bookings')
+      .update({ notes })
+      .eq('id', bookingId)
+      .eq('trainer_tg_id', activeTrainer.tg_id);
+
+    if (error) return alert('Ошибка сохранения: ' + error.message);
+
+    closeModal();
+    await loadTrainerDay();
+  }
+
+  function getApprovedClientsOptionsHtml(excludeTgIds = []) {
+    const available = allClients.filter(c => c.status === 'approved' && !excludeTgIds.includes(Number(c.tg_id)));
+    if (!available.length) return '';
+    return available.map(c => `<option value="${c.tg_id}">${escapeHtml(c.name)}</option>`).join('');
+  }
+
+  function openFreeSlotModal(time, blockedForHour) {
+    const cfg = getTrainerConfig();
+    const clientOptions = getApprovedClientsOptionsHtml();
+    const manualBookingHtml = !blockedForHour ? `
+      <div style="margin-bottom: 18px; padding-bottom: 18px; border-bottom: 1px solid var(--border);">
+        <div style="font-weight: 700; font-size: 14px; margin-bottom: 8px;">Записать клиента (${cfg.workout_duration} мин)</div>
+        ${clientOptions ? `
+          <select id="manual-client-select" style="margin-bottom: 10px;">
+            ${clientOptions}
+          </select>
+          <div class="btn-row">
+            <button class="btn btn-sm btn-primary" style="flex:1;" onclick="createBookingAsTrainer('${time}', false)">Персональная</button>
+            ${cfg.allow_split ? `<button class="btn btn-sm btn-success" style="flex:1;" onclick="createBookingAsTrainer('${time}', true)">Сплит</button>` : ''}
+          </div>
+        ` : `<div style="font-size:13px; color:var(--muted);">Нет одобренных клиентов для записи</div>`}
+      </div>
+    ` : '';
+
+    openModal(`Слот с ${time}`, `
+      ${manualBookingHtml}
+      <div style="font-weight: 700; font-size: 14px; margin-bottom: 8px;">Закрыть как личное время</div>
+      <input type="text" id="personal-note-input" placeholder="Например: Обед / Своя тренировка" />
+      <div class="btn-row" style="margin-top:10px;">
+        <button class="btn btn-amber" onclick="blockPersonalTime('${time}', ${cfg.step_min})">Закрыть ${cfg.step_min} мин</button>
+        ${!blockedForHour ? `<button class="btn btn-amber" onclick="blockPersonalTime('${time}', ${cfg.workout_duration})">Закрыть ${cfg.workout_duration} мин</button>` : ''}
+      </div>
+    `);
+  }
+
+  async function createBookingAsTrainer(time, isSplit, selectId = 'manual-client-select') {
+    const cfg = getTrainerConfig();
+    const sel = document.getElementById(selectId);
+    if (!sel || !sel.value) return alert('Выберите клиента');
+    const clientTgId = Number(sel.value);
+
+    const { data: fresh } = await db
+      .from('bookings')
+      .select('start_time, duration, is_split, type')
+      .eq('trainer_tg_id', activeTrainer.tg_id)
+      .eq('date', selectedDate);
+
+    if (isSlotOverlapping(time, cfg.workout_duration, fresh || [])) {
+      closeModal();
+      alert('Это время уже занято.');
+      return loadTrainerDay();
+    }
+
+    const { data: inserted, error } = await db.from('bookings').insert({
+      trainer_tg_id: activeTrainer.tg_id,
+      date: selectedDate,
+      start_time: time,
+      duration: cfg.workout_duration,
+      client_tg_id: clientTgId,
+      type: 'workout',
+      is_split: cfg.allow_split ? isSplit : false
+    }).select().single();
+
+    if (error) return alert('Ошибка записи: ' + error.message);
+
+    const targetClient = allClients.find(c => Number(c.tg_id) === clientTgId);
+    await notifyWorker('trainer_booked', {
+      booking_id: inserted.id,
+      date: selectedDate,
+      start_time: time,
+      is_split: isSplit,
+      client_tg_id: clientTgId,
+      lang: targetClient?.lang || 'ru'
+    });
+
+    closeModal();
+    await Promise.all([
+      loadTrainerDay(),
+      renderDatesStrip('trainer-dates', loadTrainerDay)
+    ]);
+  }
+
+  async function blockPersonalTime(time, duration) {
+    const notes = document.getElementById('personal-note-input').value.trim();
+    const { error } = await db.from('bookings').insert({
+      trainer_tg_id: activeTrainer.tg_id,
+      date: selectedDate,
+      start_time: time,
+      duration,
+      client_tg_id: null,
+      type: 'personal',
+      notes: notes || null
+    });
+
+    if (error) return alert('Ошибка: ' + error.message);
+
+    closeModal();
+    await Promise.all([
+      loadTrainerDay(),
+      renderDatesStrip('trainer-dates', loadTrainerDay)
+    ]);
+  }
+
+  function openCloseFullDayModal() {
+    openModal(`Закрыть день (${formatDateRu(selectedDate)})`, `
+      <p style="color:var(--muted); font-size:13px; margin-bottom:12px;">
+        Все свободные окна на эту дату будут закрыты как личное время. Уже записанные клиенты останутся в расписании.
+      </p>
+      <label class="field-label">Причина / комментарий (необязательно):</label>
+      <input type="text" id="full-day-note-input" placeholder="Например: Выходной / Соревнования" />
+      <div class="btn-row" style="margin-top:14px;">
+        <button class="btn btn-amber" onclick="closeFullDay()">Подтвердить и закрыть день</button>
+      </div>
+    `);
+  }
+
+  async function closeFullDay() {
+    const cfg = getTrainerConfig();
+    const notes = document.getElementById('full-day-note-input').value.trim();
+    const { data: fresh } = await db
+      .from('bookings')
+      .select('start_time, duration')
+      .eq('trainer_tg_id', activeTrainer.tg_id)
+      .eq('date', selectedDate);
+
+    const existing = fresh || [];
+    const allSlots = generateAllSlots();
+    const freeSlots = allSlots.filter(slotTime => !isSlotOverlapping(slotTime, cfg.step_min, existing));
+
+    if (!freeSlots.length) {
+      closeModal();
+      return alert('На этот день уже нет свободного времени.');
+    }
+
+    const blocks = [];
+    for (const slot of freeSlots) {
+      const slotMin = timeToMin(slot);
+      const last = blocks[blocks.length - 1];
+      if (last && last.endMin === slotMin) {
+        last.endMin += cfg.step_min;
+        last.duration += cfg.step_min;
+      } else {
+        blocks.push({
+          start_time: slot,
+          endMin: slotMin + cfg.step_min,
+          duration: cfg.step_min
+        });
+      }
+    }
+
+    const rowsToInsert = blocks.map(b => ({
+      trainer_tg_id: activeTrainer.tg_id,
+      date: selectedDate,
+      start_time: b.start_time,
+      duration: b.duration,
+      client_tg_id: null,
+      type: 'personal',
+      notes: notes || 'Выходной'
+    }));
+
+    const { error } = await db.from('bookings').insert(rowsToInsert);
+    if (error) return alert('Ошибка: ' + error.message);
+
+    closeModal();
+    await Promise.all([
+      loadTrainerDay(),
+      renderDatesStrip('trainer-dates', loadTrainerDay)
+    ]);
+  }
+
+  function openPersonalModal(bookingId) {
+    const b = dayBookings.find(x => String(x.id) === String(bookingId));
+    if (!b) return;
+    openModal(`Личное время (${b.start_time})`, `
+      <p style="color:var(--muted); margin-bottom:14px;">${escapeHtml(b.notes || 'Без комментария')}</p>
+      <button class="btn btn-danger" onclick="deleteBookingAsTrainer('${b.id}', '${b.date}', '${b.start_time}')">Освободить время</button>
+    `);
+  }
+
+  let deletingBookingId = null;
+
+  async function deleteBookingAsTrainer(id, date, time) {
+    if (String(deletingBookingId) === String(id)) return;
+    deletingBookingId = id;
+
+    const booking = dayBookings.find(x => String(x.id) === String(id));
+    closeModal();
+
+    try {
+      if (booking && booking.type === 'workout' && booking.client_tg_id) {
+        const targetClient = allClients.find(c => Number(c.tg_id) === Number(booking.client_tg_id));
+        await notifyWorker('trainer_delete', {
+          booking_id: id,
+          date,
+          start_time: time,
+          client_tg_id: booking.client_tg_id,
+          lang: targetClient?.lang || 'ru'
+        });
+      }
+
+      await db.from('bookings').delete().eq('id', id).eq('trainer_tg_id', activeTrainer.tg_id);
+
+      await Promise.all([
+        loadTrainerDay(),
+        renderDatesStrip('trainer-dates', loadTrainerDay),
+        !document.getElementById('trainer-all-bookings-tab').classList.contains('hidden')
+          ? loadAllUpcomingBookings()
+          : Promise.resolve()
+      ]);
+    } finally {
+      deletingBookingId = null;
+    }
+  }
+
+  // =========================================================================
+  // КЛИЕНТЫ ТРЕНЕРА
+  // =========================================================================
+  async function loadClients() {
+    const { data } = await db
+      .from('users')
+      .select('*')
+      .eq('trainer_tg_id', activeTrainer.tg_id)
+      .order('created_at', { ascending: false });
+
+    allClients = data || [];
+
+    const pending = allClients.filter(c => c.status === 'pending');
+    const approved = allClients.filter(c => c.status === 'approved');
+
+    const badge = document.getElementById('pending-badge');
+    badge.textContent = pending.length;
+    badge.classList.toggle('hidden', pending.length === 0);
+
+    document.getElementById('pending-clients-list').innerHTML = pending.length
+      ? pending.map(c => `
+          <div class="card">
+            <div style="font-weight:700;">${escapeHtml(c.name)}</div>
+            <div style="font-size:12px; color:var(--muted); margin-bottom:8px;">${c.username ? '@' + escapeHtml(c.username) : 'ID: ' + c.tg_id}</div>
+            ${renderClientAnketaHtml(c)}
+            <div class="btn-row">
+              <button class="btn btn-sm btn-success" style="flex:1;" onclick="setClientStatus(${c.tg_id}, 'approved')">Одобрить</button>
+              <button class="btn btn-sm btn-danger" style="flex:1;" onclick="setClientStatus(${c.tg_id}, 'deleted')">Отклонить</button>
+            </div>
+          </div>`).join('')
+      : `<div style="color:var(--muted); font-size:13px; margin-bottom:12px;">Новых заявок нет</div>`;
+
+    document.getElementById('approved-clients-list').innerHTML = approved.length
+      ? approved.map(c => `
+          <div class="card" style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            <div>
+              <div style="font-weight:600;">${escapeHtml(c.name)}</div>
+              <div style="font-size:12px; color:var(--muted);">${c.username ? '@' + escapeHtml(c.username) : 'Без username'}</div>
+            </div>
+            <div style="display:flex; gap:6px;">
+              <button class="btn btn-sm btn-secondary" onclick="openEditAnketaModal(${c.tg_id})">Анкета</button>
+              <a href="${getContactLink(c)}" target="_blank" class="btn btn-sm btn-secondary">Чат</a>
+              <button class="btn btn-sm btn-danger" onclick="deleteClient(${c.tg_id}, '${escapeHtml(c.name)}')">✕</button>
+            </div>
+          </div>`).join('')
+      : `<div style="color:var(--muted); font-size:13px;">Одобренных клиентов пока нет</div>`;
+  }
+
+  async function openEditAnketaModal(tgId) {
+    const c = allClients.find(x => Number(x.tg_id) === Number(tgId));
+    if (!c) return;
+
+    openModal(`Карточка: ${escapeHtml(c.name)}`, `<div style="color:var(--muted); font-size:13px;">Загрузка...</div>`);
+    const historyHtml = await loadClientHistoryHtml(c.tg_id);
+
+    document.getElementById('modal-body').innerHTML = `
+      ${historyHtml}
+      <label class="field-label">Цели:</label>
+      <input type="text" id="edit-goals" value="${escapeHtml(c.goals || '')}" style="margin-bottom:10px;" />
+
+      <label class="field-label">Особенности здоровья:</label>
+      <input type="text" id="edit-contra" value="${escapeHtml(c.contraindications || '')}" style="margin-bottom:10px;" />
+
+      <label class="field-label">Травмы:</label>
+      <input type="text" id="edit-injuries" value="${escapeHtml(c.injuries || '')}" style="margin-bottom:10px;" />
+
+      <label class="field-label">Спортивный опыт:</label>
+      <textarea id="edit-experience" style="min-height:75px;">${escapeHtml(c.experience || '')}</textarea>
+
+      <div class="btn-row" style="margin-top:12px;">
+        <button class="btn btn-success" onclick="saveClientAnketa(${c.tg_id})">Сохранить анкету</button>
+      </div>
+    `;
+  }
+
+  async function saveClientAnketa(tgId) {
+    const payload = {
+      goals: document.getElementById('edit-goals').value.trim() || null,
+      contraindications: document.getElementById('edit-contra').value.trim() || null,
+      injuries: document.getElementById('edit-injuries').value.trim() || null,
+      experience: document.getElementById('edit-experience').value.trim() || null
+    };
+    const { error } = await db
+      .from('users')
+      .update(payload)
+      .eq('trainer_tg_id', activeTrainer.tg_id)
+      .eq('tg_id', tgId);
+
+    if (error) return alert('Ошибка сохранения: ' + error.message);
+    closeModal();
+    await Promise.all([loadClients(), loadTrainerDay()]);
+  }
+
+  async function setClientStatus(tgId, status) {
+    await db
+      .from('users')
+      .update({ status })
+      .eq('trainer_tg_id', activeTrainer.tg_id)
+      .eq('tg_id', tgId);
+
+    if (status === 'approved') {
+      const targetClient = allClients.find(c => Number(c.tg_id) === Number(tgId));
+      await notifyWorker('client_approved', {
+        tg_id: tgId,
+        lang: targetClient?.lang || 'ru'
+      });
+    }
+    await loadClients();
+  }
+
+  async function deleteClient(tgId, name) {
+    if (!confirm(`Удалить клиента ${name} и закрыть ему доступ?`)) return;
+    await db
+      .from('users')
+      .update({ status: 'deleted' })
+      .eq('trainer_tg_id', activeTrainer.tg_id)
+      .eq('tg_id', tgId);
+    await loadClients();
+  }
+
+  // =========================================================================
+  // МОДАЛЬНОЕ ОКНО И ОБНОВЛЕНИЕ
+  // =========================================================================
+  function openModal(title, html) {
+    document.getElementById('modal-title').textContent = title;
+    document.getElementById('modal-body').innerHTML = html;
+    document.getElementById('modal-overlay').classList.add('open');
+  }
+
+  function closeModal(e) {
+    if (!e || e.target.id === 'modal-overlay') {
+      document.getElementById('modal-overlay').classList.remove('open');
+    }
+  }
+
+  function refreshCurrentView() {
+    if (document.getElementById('modal-overlay').classList.contains('open')) return;
+    if (!currentUser || !activeTrainer) return;
+
+    if (isTrainerMode && !document.getElementById('view-trainer').classList.contains('hidden')) {
+      loadTrainerDay();
+      loadClients();
+      renderDatesStrip('trainer-dates', loadTrainerDay);
+      if (!document.getElementById('trainer-all-bookings-tab').classList.contains('hidden')) {
+        loadAllUpcomingBookings();
+      }
+    } else if (!isTrainerMode && !document.getElementById('view-client').classList.contains('hidden')) {
+      loadClientDay();
+      loadClientUpcoming();
+      renderDatesStrip('client-dates', loadClientDay);
+    } else if (!isTrainerMode && !document.getElementById('view-pending').classList.contains('hidden')) {
+      initApp();
+    }
+  }
+
+  setInterval(refreshCurrentView, 20000);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') refreshCurrentView();
+  });
+
+  initApp();
+</script>
+</body>
+</html>
