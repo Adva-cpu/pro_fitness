@@ -199,7 +199,8 @@ function renderClientUpcoming(data) {
             ${t('messageTrainer')}
           </a>
           ${canCancel
-            ? `<button class="btn btn-sm btn-danger" onclick="cancelClientBooking('${b.id}', '${b.date}', '${b.start_time}')">${t('cancelBtn')}</button>`
+            ? `<button class="btn btn-sm btn-secondary" onclick="openClientRescheduleModal('${b.id}', '${b.date}', '${b.start_time}')">${t('rescheduleBtn')}</button>
+               <button class="btn btn-sm btn-danger" onclick="cancelClientBooking('${b.id}', '${b.date}', '${b.start_time}')">${t('cancelBtn')}</button>`
             : ''
           }
         </div>
@@ -296,5 +297,104 @@ async function createClientBooking(time, isSplit) {
       alert('Ошибка записи: ' + err.message);
     }
     await refreshClientScreen();
+  }
+}
+let clientRescheduleTarget = null;
+
+async function openClientRescheduleModal(bookingId, oldDate, oldTime) {
+  const cfg = getTrainerConfig();
+  if (!canCancelBooking(oldDate, oldTime)) {
+    alert(t('alertCancelTooLate')(cfg.min_cancel_hours));
+    return refreshClientScreen();
+  }
+
+  clientRescheduleTarget = { bookingId, oldDate, oldTime };
+  const dates = getDatesWindow();
+  const initialDate = dates.some(d => d.iso === oldDate) ? oldDate : dates[0].iso;
+
+  openModal(t('rescheduleModalTitle'), `
+    <p style="color:var(--muted); font-size:13px; margin-bottom:12px;">
+      ${t('rescheduleFromLabel')(formatDateRu(oldDate), oldTime)}
+    </p>
+    <div class="field-group">
+      <label class="field-label">${t('chooseDate')}</label>
+      <select id="cl-resched-date" onchange="loadClientRescheduleSlots()">
+        ${dates.map(d => `<option value="${d.iso}" ${d.iso === initialDate ? 'selected' : ''}>${formatDateRu(d.iso)} (${t('dow')[d.date.getDay()]})</option>`).join('')}
+      </select>
+    </div>
+    <div class="field-group">
+      <div id="cl-resched-slots" class="slots-grid"></div>
+    </div>
+  `);
+
+  await loadClientRescheduleSlots();
+}
+
+async function loadClientRescheduleSlots() {
+  if (!clientRescheduleTarget) return;
+  const targetDate = document.getElementById('cl-resched-date').value;
+  const container = document.getElementById('cl-resched-slots');
+  const cfg = getTrainerConfig();
+  container.innerHTML = `<div style="grid-column:1/-1; color:var(--muted); font-size:13px;">${t('loading')}</div>`;
+
+  try {
+    const res = await api('get_client_data', {
+      trainer_tg_id: activeTrainer.tg_id,
+      date: targetDate,
+      start_date: targetDate,
+      end_date: targetDate,
+      today: formatDateLocal(new Date())
+    });
+
+    const bookingsForDay = res.dayBookings || [];
+    const allSlots = generateAllSlots();
+    const freeSlots = allSlots.filter(slotTime => {
+      if (targetDate === clientRescheduleTarget.oldDate && slotTime === clientRescheduleTarget.oldTime) return false;
+      if (!canBookSlot(targetDate, slotTime)) return false;
+      if (bookingsForDay.some(b => b.start_time === slotTime && b.is_mine)) return false;
+      return !isSlotOverlapping(slotTime, cfg.workout_duration, bookingsForDay);
+    });
+
+    if (!freeSlots.length) {
+      container.innerHTML = `<div style="grid-column:1/-1; color:var(--muted); font-size:13px;">${t('noFreeSlots')}</div>`;
+      return;
+    }
+
+    container.innerHTML = freeSlots.map(time => `
+      <button type="button" class="slot-btn" onclick="submitClientReschedule('${targetDate}', '${time}')">${time}</button>
+    `).join('');
+  } catch (err) {
+    container.innerHTML = `<div style="grid-column:1/-1; color:var(--red); font-size:13px;">${escapeHtml(err.message)}</div>`;
+  }
+}
+
+async function submitClientReschedule(newDate, newTime) {
+  if (!clientRescheduleTarget) return;
+  const cfg = getTrainerConfig();
+  if (!canBookSlot(newDate, newTime)) {
+    alert(t('alertBookTooLate'));
+    return;
+  }
+
+  try {
+    await api('client_reschedule', {
+      trainer_tg_id: activeTrainer.tg_id,
+      booking_id: clientRescheduleTarget.bookingId,
+      new_date: newDate,
+      new_time: newTime
+    });
+    clientRescheduleTarget = null;
+    selectedDate = newDate;
+    closeModal();
+    await refreshClientScreen();
+  } catch (err) {
+    if (err.message === 'CANCEL_TOO_LATE') {
+      alert(t('alertCancelTooLate')(cfg.min_cancel_hours));
+    } else if (err.message === 'SLOT_TAKEN') {
+      alert(t('alertSlotTaken'));
+    } else {
+      alert('Ошибка переноса: ' + err.message);
+    }
+    await loadClientRescheduleSlots();
   }
 }
