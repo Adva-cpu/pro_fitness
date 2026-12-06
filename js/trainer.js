@@ -144,7 +144,7 @@ async function saveTrainerSettings() {
       min_booking_hours: Math.max(0, Number(document.getElementById('set-min-hours').value) || 0),
       min_cancel_hours: Math.max(0, Number(document.getElementById('set-min-cancel-hours').value) || 0),
       allow_split: document.getElementById('set-allow-split').value === 'true',
-      allow_same-day: document.getElementById('set-allow-same-day').value === 'true',
+      allow_same_day: document.getElementById('set-allow-same-day').value === 'true',
       online_mode: document.getElementById('set-online-mode')?.value || 'offline_only',
       online_meeting_url: document.getElementById('set-online-meeting-url')?.value.trim() || '',
       payment_info: document.getElementById('set-payment-info').value.trim(),
