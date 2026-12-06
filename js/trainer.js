@@ -90,6 +90,7 @@ function getTrainerInviteUrl() {
 
 function fillTrainerSettingsForm() {
   if (!activeTrainer) return;
+  renderTrainerSubscriptionCard();
   const cfg = getTrainerConfig();
   document.getElementById('trainer-invite-link').textContent = getTrainerInviteUrl();
   document.getElementById('set-trainer-name').value = activeTrainer.name || '';
