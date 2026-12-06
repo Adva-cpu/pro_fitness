@@ -77,7 +77,7 @@ async function saveClientReminder(minutes) {
     updateReminderButtonLabel();
     closeModal();
   } catch (err) {
-    alert('Ошибка сохранения: ' + err.message);
+    alert((currentLang === 'en' ? 'Save error: ' : 'Ошибка сохранения: ') + err.message);
   }
 }
 
@@ -102,9 +102,6 @@ async function refreshClientScreen() {
     renderClientPassCard();
   }
 
-  renderDatesHtml('client-dates', dates, res.rangeBookings || [], refreshClientScreen);
-  renderClientUpcoming(res.upcoming || []);
-  renderClientSlots();
   renderDatesHtml('client-dates', dates, res.rangeBookings || [], refreshClientScreen);
   renderClientUpcoming(res.upcoming || []);
   renderClientSlots();
@@ -152,7 +149,7 @@ async function cancelClientBooking(id, date, time) {
     if (err.message === 'CANCEL_TOO_LATE') {
       alert(t('alertCancelTooLate')(cfg.min_cancel_hours));
     } else {
-      alert('Ошибка отмены: ' + err.message);
+      alert((currentLang === 'en' ? 'Cancel error: ' : 'Ошибка отмены: ') + err.message);
     }
     await refreshClientScreen();
   }
@@ -165,6 +162,12 @@ function getTrainerChatLink() {
   return `tg://user?id=${activeTrainer.tg_id}`;
 }
 
+function getOnlineCallUrl() {
+  const customUrl = String(activeTrainer?.online_meeting_url || '').trim();
+  if (customUrl) return customUrl;
+  return getTrainerChatLink();
+}
+
 function renderClientUpcoming(data) {
   const container = document.getElementById('client-my-bookings');
   if (!data || !data.length) {
@@ -174,10 +177,15 @@ function renderClientUpcoming(data) {
 
   const cfg = getTrainerConfig();
   const trainerUrl = getTrainerChatLink();
+  const callUrl = getOnlineCallUrl();
+  const en = currentLang === 'en';
 
   container.innerHTML = `<div class="section-title">${t('yourBookings')}</div>` + data.map(b => {
     const canCancel = canCancelBooking(b.date, b.start_time);
     const formatLabel = b.is_split ? t('splitWorkout') : t('personalWorkout');
+    const onlineBadge = b.is_online
+      ? ` • <span style="color:var(--green); font-weight:700;">🎥 ${en ? 'Online' : 'Онлайн'}</span>`
+      : '';
 
     const cardStyle = b.is_split
       ? 'border: 1px solid rgba(34, 197, 94, 0.45); border-left: 4px solid var(--green); background: rgba(34, 197, 94, 0.08);'
@@ -189,7 +197,7 @@ function renderClientUpcoming(data) {
           <div>
             <div style="font-weight:700; font-size:15px; color:#fff;">${formatDateRu(b.date)} · ${b.start_time}</div>
             <div style="font-size:12px; color:${b.is_split ? 'var(--green)' : '#93c5fd'}; font-weight:500; margin-top:2px;">
-              ${formatLabel} • ${b.duration} ${t('minShort')}
+              ${formatLabel} • ${b.duration} ${t('minShort')}${onlineBadge}
             </div>
           </div>
           ${!canCancel
@@ -198,7 +206,15 @@ function renderClientUpcoming(data) {
           }
         </div>
 
-        <div class="btn-row" style="margin-top:12px;">
+        ${b.is_online ? `
+          <div style="margin-top:10px;">
+            <a href="${escapeHtml(callUrl)}" target="_blank" class="btn btn-sm btn-success" style="width:100%;">
+              🎥 ${en ? 'Join video call' : 'Войти в видеозвонок'}
+            </a>
+          </div>
+        ` : ''}
+
+        <div class="btn-row" style="margin-top:10px;">
           <a href="${trainerUrl}" target="_blank" class="btn btn-sm btn-primary" style="flex:1;">
             ${t('messageTrainer')}
           </a>
@@ -242,33 +258,50 @@ function renderClientSlots() {
 function confirmClientBooking(time, isJoiningSplit) {
   const cfg = getTrainerConfig();
   const endTime = minToTime(timeToMin(time) + cfg.workout_duration);
+  const onlineMode = activeTrainer?.online_mode || 'offline_only';
+  const en = currentLang === 'en';
+
+  const venueSelectorHtml = onlineMode === 'both' ? `
+    <div class="field-group" style="margin-bottom:14px;">
+      <label class="field-label">${en ? 'Workout location' : 'Место проведения'}</label>
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+        <button type="button" id="venue-btn-gym" class="btn btn-sm btn-primary" onclick="selectBookingVenue(false)">🏋️ ${en ? 'In gym' : 'В зале'}</button>
+        <button type="button" id="venue-btn-online" class="btn btn-sm btn-secondary" onclick="selectBookingVenue(true)">🎥 ${en ? 'Online video' : 'Онлайн'}</button>
+      </div>
+    </div>
+  ` : '';
+
+  window.__pendingVenueOnline = onlineMode === 'online_only';
 
   if (isJoiningSplit) {
     openModal(t('modalSplitTitle')(formatDateRu(selectedDate)), `
-      <p style="color:var(--muted); margin-bottom:16px;">
+      <p style="color:var(--muted); margin-bottom:14px;">
         ${t('modalSplitBody')(time, endTime)}
       </p>
-      <button class="btn btn-success" onclick="createClientBooking('${time}', true)">${t('btnJoinSplit')}</button>
+      ${venueSelectorHtml}
+      <button class="btn btn-success" onclick="createClientBooking('${time}', true, window.__pendingVenueOnline)">${t('btnJoinSplit')}</button>
     `);
   } else if (!cfg.allow_split) {
     openModal(t('modalBookTitle')(formatDateRu(selectedDate)), `
-      <p style="color:var(--muted); margin-bottom:16px;">
+      <p style="color:var(--muted); margin-bottom:14px;">
         ${t('modalBookBody')(time, endTime)}
       </p>
-      <button class="btn btn-primary" onclick="createClientBooking('${time}', false)">
+      ${venueSelectorHtml}
+      <button class="btn btn-primary" onclick="createClientBooking('${time}', false, window.__pendingVenueOnline)">
         ${t('btnBookSolo')}
       </button>
     `);
   } else {
     openModal(t('modalBookTitle')(formatDateRu(selectedDate)), `
-      <p style="color:var(--muted); margin-bottom:16px;">
+      <p style="color:var(--muted); margin-bottom:14px;">
         ${t('modalBookBody')(time, endTime)}
       </p>
+      ${venueSelectorHtml}
       <div style="display:flex; flex-direction:column; gap:10px;">
-        <button class="btn btn-primary" onclick="createClientBooking('${time}', false)">
+        <button class="btn btn-primary" onclick="createClientBooking('${time}', false, window.__pendingVenueOnline)">
           ${t('btnBookSolo')}
         </button>
-        <button class="btn btn-secondary" style="border-color: var(--green); color: var(--green);" onclick="createClientBooking('${time}', true)">
+        <button class="btn btn-secondary" style="border-color: var(--green); color: var(--green);" onclick="createClientBooking('${time}', true, window.__pendingVenueOnline)">
           ${t('btnBookSplit')}
         </button>
       </div>
@@ -276,7 +309,21 @@ function confirmClientBooking(time, isJoiningSplit) {
   }
 }
 
-async function createClientBooking(time, isSplit) {
+function selectBookingVenue(isOnline) {
+  window.__pendingVenueOnline = Boolean(isOnline);
+  const gymBtn = document.getElementById('venue-btn-gym');
+  const onlineBtn = document.getElementById('venue-btn-online');
+  if (gymBtn) {
+    gymBtn.classList.toggle('btn-primary', !isOnline);
+    gymBtn.classList.toggle('btn-secondary', isOnline);
+  }
+  if (onlineBtn) {
+    onlineBtn.classList.toggle('btn-primary', isOnline);
+    onlineBtn.classList.toggle('btn-secondary', !isOnline);
+  }
+}
+
+async function createClientBooking(time, isSplit, isOnline = false) {
   if (!canBookSlot(selectedDate, time)) {
     closeModal();
     alert(t('alertBookTooLate'));
@@ -289,6 +336,7 @@ async function createClientBooking(time, isSplit) {
       date: selectedDate,
       start_time: time,
       is_split: isSplit,
+      is_online: Boolean(isOnline),
       lang: currentLang
     });
     closeModal();
@@ -298,11 +346,12 @@ async function createClientBooking(time, isSplit) {
     if (err.message === 'SLOT_TAKEN') {
       alert(t('alertSlotTaken'));
     } else {
-      alert('Ошибка записи: ' + err.message);
+      alert((currentLang === 'en' ? 'Booking error: ' : 'Ошибка записи: ') + err.message);
     }
     await refreshClientScreen();
   }
 }
+
 let clientRescheduleTarget = null;
 
 async function openClientRescheduleModal(bookingId, oldDate, oldTime) {
@@ -397,15 +446,18 @@ async function submitClientReschedule(newDate, newTime) {
     } else if (err.message === 'SLOT_TAKEN') {
       alert(t('alertSlotTaken'));
     } else {
-      alert('Ошибка переноса: ' + err.message);
+      alert((currentLang === 'en' ? 'Reschedule error: ' : 'Ошибка переноса: ') + err.message);
     }
     await loadClientRescheduleSlots();
   }
 }
+
 async function renderClientGroupsSection() {
   const sectionEl = document.getElementById('client-groups-section');
   const listEl = document.getElementById('client-groups-list');
   if (!sectionEl || !listEl || !activeTrainer) return;
+  const en = currentLang === 'en';
+  const callUrl = getOnlineCallUrl();
 
   try {
     const res = await api('get_client_groups', {
@@ -429,8 +481,16 @@ async function renderClientGroupsSection() {
           ? `<span style="color:var(--red); font-size:12px; font-weight:700;">${t('groupFullBadge')}</span>`
           : `<span style="color:var(--muted); font-size:12px;">${t('groupSpotsLeft')(g.spots_left, g.max_participants)}</span>`);
 
+      const onlineTag = g.is_online
+        ? ` • <span style="color:var(--green); font-weight:700;">🎥 ${en ? 'Online' : 'Онлайн'}</span>`
+        : '';
+
+      const callBtn = (g.is_joined && g.is_online)
+        ? `<a href="${escapeHtml(callUrl)}" target="_blank" class="btn btn-sm btn-success" style="margin-top:10px; margin-right:6px;">🎥 ${en ? 'Join call' : 'В звонок'}</a>`
+        : '';
+
       const actionBtn = g.is_joined
-        ? `<button type="button" class="btn btn-sm btn-danger" style="margin-top:10px;" onclick="leaveClientGroup('${g.my_booking_id}', '${escapeHtml(g.title)}', '${g.session_date}')">${t('groupLeaveBtn')}</button>`
+        ? `${callBtn}<button type="button" class="btn btn-sm btn-danger" style="margin-top:10px;" onclick="leaveClientGroup('${g.my_booking_id}', '${escapeHtml(g.title)}', '${g.session_date}')">${t('groupLeaveBtn')}</button>`
         : (g.spots_left > 0
           ? `<button type="button" class="btn btn-sm btn-success" style="margin-top:10px;" onclick="joinClientGroup('${g.group_session_id}', '${g.session_date}')">${t('groupJoinBtn')}</button>`
           : '');
@@ -442,7 +502,7 @@ async function renderClientGroupsSection() {
             ${statusText}
           </div>
           <div style="font-size:12px; color:var(--muted); margin-top:2px;">
-            ${formatDateRu(g.session_date)} • ${g.duration} ${t('minShort')}
+            ${formatDateRu(g.session_date)} • ${g.duration} ${t('minShort')}${onlineTag}
           </div>
           ${actionBtn}
         </div>
@@ -462,7 +522,7 @@ async function joinClientGroup(groupSessionId, sessionDate) {
     });
     await refreshClientScreen();
   } catch (err) {
-    alert('Ошибка записи в группу: ' + err.message);
+    alert((currentLang === 'en' ? 'Group booking error: ' : 'Ошибка записи в группу: ') + err.message);
     await refreshClientScreen();
   }
 }
@@ -476,7 +536,7 @@ async function leaveClientGroup(bookingId, title, sessionDate) {
     });
     await refreshClientScreen();
   } catch (err) {
-    alert('Ошибка отмены: ' + err.message);
+    alert((currentLang === 'en' ? 'Cancel error: ' : 'Ошибка отмены: ') + err.message);
     await refreshClientScreen();
   }
 }
