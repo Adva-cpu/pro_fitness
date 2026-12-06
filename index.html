@@ -448,6 +448,10 @@
     <div class="section-title" id="client-free-slots-title">Свободное время</div>
     <div class="slots-grid" id="client-slots"></div>
   </div>
+  <div id="client-groups-section" class="hidden">
+      <div class="section-title" id="client-groups-title">Групповые тренировки</div>
+      <div id="client-groups-list"></div>
+    </div>
 
   <!-- ИНТЕРФЕЙС ТРЕНЕРА -->
   <div id="view-trainer" class="hidden">
@@ -456,9 +460,10 @@
       <span class="role-badge" id="trainer-header-badge">Тренер</span>
     </div>
 
-    <div class="tabs" style="grid-template-columns: repeat(5, 1fr);">
+    <div class="tabs" style="grid-template-columns: repeat(6, 1fr);">
       <button class="tab-btn active" id="tab-schedule" onclick="switchTrainerTab('schedule')">График</button>
       <button class="tab-btn" id="tab-all-bookings" onclick="switchTrainerTab('all-bookings')">Записи</button>
+      <button class="tab-btn" id="tab-groups" onclick="switchTrainerTab('groups')">Группы</button>
       <button class="tab-btn" id="tab-report" onclick="switchTrainerTab('report')">Отчёт</button>
       <button class="tab-btn" id="tab-clients" onclick="switchTrainerTab('clients')">
         Клиенты <span id="pending-badge" class="badge hidden">0</span>
@@ -485,6 +490,72 @@
     <div id="trainer-all-bookings-tab" class="hidden">
       <div id="all-bookings-list"></div>
     </div>
+<div id="trainer-groups-tab" class="hidden">
+      <div class="card">
+        <div style="font-weight:700; font-size:14px; margin-bottom:10px;" id="group-form-title">Новая групповая тренировка</div>
+        <input type="hidden" id="group-edit-id" value="" />
+
+        <div class="field-group">
+          <label class="field-label">Название группы</label>
+          <input type="text" id="group-title" placeholder="Например: Группа ОФП / Вечерняя" />
+        </div>
+
+        <div class="field-group">
+          <label class="field-label">Дни недели</label>
+          <div id="group-days-box" style="display:grid; grid-template-columns:repeat(7,1fr); gap:6px;">
+            <button type="button" class="btn btn-sm btn-secondary group-day-btn" data-day="1" onclick="toggleGroupDay(1)">Пн</button>
+            <button type="button" class="btn btn-sm btn-secondary group-day-btn" data-day="2" onclick="toggleGroupDay(2)">Вт</button>
+            <button type="button" class="btn btn-sm btn-secondary group-day-btn" data-day="3" onclick="toggleGroupDay(3)">Ср</button>
+            <button type="button" class="btn btn-sm btn-secondary group-day-btn" data-day="4" onclick="toggleGroupDay(4)">Чт</button>
+            <button type="button" class="btn btn-sm btn-secondary group-day-btn" data-day="5" onclick="toggleGroupDay(5)">Пт</button>
+            <button type="button" class="btn btn-sm btn-secondary group-day-btn" data-day="6" onclick="toggleGroupDay(6)">Сб</button>
+            <button type="button" class="btn btn-sm btn-secondary group-day-btn" data-day="0" onclick="toggleGroupDay(0)">Вс</button>
+          </div>
+        </div>
+
+        <div class="grid-2 field-group">
+          <div>
+            <label class="field-label">Время начала</label>
+            <input type="time" id="group-start-time" value="18:00" />
+          </div>
+          <div>
+            <label class="field-label">Длительность (мин)</label>
+            <select id="group-duration">
+              <option value="45">45 мин</option>
+              <option value="60" selected>60 мин</option>
+              <option value="75">75 мин</option>
+              <option value="90">90 мин</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid-2 field-group">
+          <div>
+            <label class="field-label">Макс. участников</label>
+            <input type="number" id="group-max-participants" min="2" max="50" value="8" />
+          </div>
+          <div>
+            <label class="field-label">Статус расписания</label>
+            <select id="group-is-active">
+              <option value="true" selected>Активна (видна в нужные дни)</option>
+              <option value="false">На паузе</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="btn-row" style="margin-top:6px;">
+          <button type="button" class="btn btn-success" style="flex:1;" onclick="saveGroupSessionForm()">Сохранить группу</button>
+          <button type="button" class="btn btn-sm btn-secondary" onclick="resetGroupSessionForm()">Сброс</button>
+        </div>
+      </div>
+
+      <div class="section-title">Настроенные группы</div>
+      <div id="trainer-groups-list"></div>
+
+      <div class="section-title">Ближайшие групповые занятия и участники</div>
+      <div id="trainer-group-occurrences"></div>
+    </div>
+    
 <div id="trainer-report-tab" class="hidden">
       <div class="card">
         <div class="field-group" style="margin-bottom:10px;">
