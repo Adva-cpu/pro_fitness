@@ -319,6 +319,8 @@ const t = (key) => (I18N[currentLang] && I18N[currentLang][key]) || I18N.ru[key]
 let currentUser = null;
 let activeTrainer = null;
 let isTrainerMode = false;
+let isAdminUserFlag = false;
+let proStarsPrice = 350;
 let clientRemindBeforeMin = 120;
 let clientSessionsLeft = 0;
 let selectedDate = formatDateLocal(new Date());
@@ -609,8 +611,8 @@ function isSlotOverlapping(slotTime, durationMin, bookings) {
 }
 
 function showView(id) {
-  ['view-loading', 'view-auth-error', 'view-onboarding', 'view-register', 'view-pending', 'view-deleted', 'view-client', 'view-trainer']
-    .forEach(v => document.getElementById(v).classList.add('hidden'));
+  ['view-loading', 'view-auth-error', 'view-onboarding', 'view-register', 'view-pending', 'view-deleted', 'view-client', 'view-trainer', 'view-admin']
+    .forEach(v => document.getElementById(v)?.classList.add('hidden'));
   document.getElementById(id).classList.remove('hidden');
 }
 
@@ -677,6 +679,9 @@ async function initApp() {
     }
 
     if (res.mode === 'trainer') {
+      isAdminUserFlag = Boolean(res.is_admin);
+      if (res.stars_price) proStarsPrice = Number(res.stars_price);
+      document.getElementById('btn-open-admin')?.classList.toggle('hidden', !isAdminUserFlag);
       activeTrainer = res.trainer;
       isTrainerMode = true;
       if (!localStorage.getItem('profitness_lang') && (res.trainer.lang === 'ru' || res.trainer.lang === 'en')) {
