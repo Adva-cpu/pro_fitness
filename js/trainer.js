@@ -28,6 +28,17 @@ function getOnlineBadgeHtml(isOnline) {
   return ` • <span style="color:var(--green); font-weight:700;">🎥 ${en ? 'Online' : 'Онлайн'}</span>`;
 }
 
+function isPastSlotToday(dateStr, timeStr) {
+  const todayIso = formatDateLocal(new Date());
+  if (dateStr < todayIso) return true;
+  if (dateStr > todayIso) return false;
+
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const [hh, mm] = timeStr.split(':').map(Number);
+  const slotDate = new Date(y, m - 1, d, hh, mm);
+  return slotDate.getTime() < Date.now();
+}
+
 async function adjustClientSessions(clientTgId, delta, reopenModalType = null, slotTime = null) {
   try {
     await api('adjust_client_sessions', {
@@ -133,7 +144,7 @@ async function saveTrainerSettings() {
       min_booking_hours: Math.max(0, Number(document.getElementById('set-min-hours').value) || 0),
       min_cancel_hours: Math.max(0, Number(document.getElementById('set-min-cancel-hours').value) || 0),
       allow_split: document.getElementById('set-allow-split').value === 'true',
-      allow_same_day: document.getElementById('set-allow-same-day').value === 'true',
+      allow_same-day: document.getElementById('set-allow-same-day').value === 'true',
       online_mode: document.getElementById('set-online-mode')?.value || 'offline_only',
       online_meeting_url: document.getElementById('set-online-meeting-url')?.value.trim() || '',
       payment_info: document.getElementById('set-payment-info').value.trim(),
@@ -279,6 +290,10 @@ function renderTrainerDay() {
     if (occupiedInside) return '';
 
     const blockedForHour = isSlotOverlapping(time, cfg.workout_duration, dayBookings);
+    if (isPastSlotToday(selectedDate, time) && !blockedForHour) {
+      return '';
+    }
+
     return `
       <div class="trainer-slot ${blockedForHour ? 'blocked-overlap' : ''}" onclick="openFreeSlotModal('${time}', ${blockedForHour})">
         <div class="slot-time">${time}</div>
@@ -420,7 +435,10 @@ async function openWorkoutModal(slotTime) {
   let addSecondHtml = '';
   const cfg = getTrainerConfig();
   if (cfg.allow_split && list.length === 1 && list[0].is_split) {
-    const options = getApprovedClientsOptionsHtml([Number(list[0].client_tg_id)]);
+    const options = getApprovedClientsOptionsHtml(
+      [Number(list[0].client_tg_id)],
+      en ? 'Add split client' : 'Добавить участника сплита'
+    );
     if (options) {
       addSecondHtml = `
         <div style="margin-top:18px; padding-top:16px; border-top:1px dashed var(--border);">
@@ -517,9 +535,11 @@ function openFreeSlotModal(time, blockedForHour) {
 async function createBookingAsTrainer(time, isSplit, selectId = 'manual-client-select') {
   const en = trLang() === 'en';
   const sel = document.getElementById(selectId);
-  if (!sel || !sel.value) {
-    return alert(en ? 'Please select a client' : 'Выберите клиента');
+  if (!sel || !sel.value) return alert(en ? 'Select a client' : 'Выберите клиента');
+  if (isPastSlotToday(selectedDate, time)) {
+    return alert(en ? 'Cannot book a past time slot' : 'Нельзя записать на уже прошедшее время');
   }
+
   const clientTgId = Number(sel.value);
   const onlineMode = activeTrainer?.online_mode || 'offline_only';
   const isOnline = onlineMode === 'online_only' ? true : (onlineMode === 'both' ? Boolean(window.__trainerPendingVenueOnline) : false);
@@ -1112,6 +1132,7 @@ async function loadTrainerGroupsTab() {
     listEl.innerHTML = `<div style="color:var(--red); font-size:13px;">${en ? 'Load error: ' : 'Ошибка загрузки: '}${escapeHtml(err.message)}</div>`;
   }
 }
+
 function isTrainerSubActive() {
   if (!activeTrainer || activeTrainer.is_active === false) return false;
   if (isAdminUserFlag || activeTrainer.plan === 'unlimited') return true;
