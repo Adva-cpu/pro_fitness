@@ -107,6 +107,7 @@ async function saveTrainerSettings() {
       allow_split: document.getElementById('set-allow-split').value === 'true',
       allow_same_day: document.getElementById('set-allow-same-day').value === 'true',
       payment_info: document.getElementById('set-payment-info').value.trim()
+      tz_offset_min: -new Date().getTimezoneOffset()
     });
 
     activeTrainer = res.trainer;
