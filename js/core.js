@@ -366,6 +366,20 @@ const dayBtnsMap = {
   5: t('dow')[5],
   6: t('dow')[6]
 };
+  setTextIfExists('lbl-group-format', currentLang === 'en' ? 'Format' : 'Формат проведения');
+setTextIfExists('opt-group-offline', currentLang === 'en' ? 'In gym' : 'В зале');
+setTextIfExists('opt-group-online', currentLang === 'en' ? 'Online video' : 'Онлайн-видео');
+setTextIfExists('lbl-set-online-mode', currentLang === 'en' ? 'Workout format' : 'Формат тренировок');
+setTextIfExists('opt-mode-offline', currentLang === 'en' ? 'Gym only' : 'Только в зале');
+setTextIfExists('opt-mode-online', currentLang === 'en' ? 'Online video only' : 'Только онлайн-видео');
+setTextIfExists('opt-mode-both', currentLang === 'en' ? 'Gym or online (client choice)' : 'Зал и онлайн на выбор клиента');
+setTextIfExists('lbl-set-meeting-url', currentLang === 'en' ? 'Video room link (optional)' : 'Ссылка на видеокомнату (необязательно)');
+setPlaceholderIfExists(
+  'set-online-meeting-url',
+  currentLang === 'en'
+    ? 'Zoom / Google Meet — if empty, call in Telegram chat'
+    : 'Zoom / Google Meet / Телемост — если пусто, звонок в чате Telegram'
+);
 Object.entries(dayBtnsMap).forEach(([d, label]) => setTextIfExists(`grp-day-${d}`, label));
 
 [45, 60, 75, 90].forEach(m => setTextIfExists(`opt-grp-dur-${m}`, `${m} ${unitMin}`));
