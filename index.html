@@ -509,34 +509,30 @@
           <label class="field-label" id="lbl-group-days">Дни недели</label>
           <div id="group-days-box" style="display:grid; grid-template-columns:repeat(7,1fr); gap:6px;">
             <button type="button" class="btn btn-sm btn-secondary group-day-btn" id="grp-day-1" data-day="1" onclick="toggleGroupDay(1)">Пн</button>
-<button type="button" class="btn btn-sm btn-secondary group-day-btn" id="grp-day-2" data-day="2" onclick="toggleGroupDay(2)">Вт</button>
-<button type="button" class="btn btn-sm btn-secondary group-day-btn" id="grp-day-3" data-day="3" onclick="toggleGroupDay(3)">Ср</button>
-<button type="button" class="btn btn-sm btn-secondary group-day-btn" id="grp-day-4" data-day="4" onclick="toggleGroupDay(4)">Чт</button>
-<button type="button" class="btn btn-sm btn-secondary group-day-btn" id="grp-day-5" data-day="5" onclick="toggleGroupDay(5)">Пт</button>
-<button type="button" class="btn btn-sm btn-secondary group-day-btn" id="grp-day-6" data-day="6" onclick="toggleGroupDay(6)">Сб</button>
-<button type="button" class="btn btn-sm btn-secondary group-day-btn" id="grp-day-0" data-day="0" onclick="toggleGroupDay(0)">Вс</button>
+            <button type="button" class="btn btn-sm btn-secondary group-day-btn" id="grp-day-2" data-day="2" onclick="toggleGroupDay(2)">Вт</button>
+            <button type="button" class="btn btn-sm btn-secondary group-day-btn" id="grp-day-3" data-day="3" onclick="toggleGroupDay(3)">Ср</button>
+            <button type="button" class="btn btn-sm btn-secondary group-day-btn" id="grp-day-4" data-day="4" onclick="toggleGroupDay(4)">Чт</button>
+            <button type="button" class="btn btn-sm btn-secondary group-day-btn" id="grp-day-5" data-day="5" onclick="toggleGroupDay(5)">Пт</button>
+            <button type="button" class="btn btn-sm btn-secondary group-day-btn" id="grp-day-6" data-day="6" onclick="toggleGroupDay(6)">Сб</button>
+            <button type="button" class="btn btn-sm btn-secondary group-day-btn" id="grp-day-0" data-day="0" onclick="toggleGroupDay(0)">Вс</button>
           </div>
         </div>
 
-       <div class="grid-2 field-group">
-  <div>
-    <label class="field-label" id="lbl-set-step">Шаг сетки (мин)</label>
-    <select id="set-step-min">
-      <option value="15" id="opt-step-15">15 мин</option>
-      <option value="30" id="opt-step-30">30 мин</option>
-      <option value="60" id="opt-step-60">60 мин</option>
-    </select>
-  </div>
-  <div>
-    <label class="field-label" id="lbl-set-dur">Длительность (мин)</label>
-    <select id="set-workout-duration">
-      <option value="30" id="opt-dur-30">30 мин</option>
-      <option value="45" id="opt-dur-45">45 мин</option>
-      <option value="60" id="opt-dur-60">60 мин</option>
-      <option value="90" id="opt-dur-90">90 мин</option>
-    </select>
-  </div>
-</div>
+        <div class="grid-2 field-group">
+          <div>
+            <label class="field-label" id="lbl-group-time">Время начала</label>
+            <input type="time" id="group-start-time" value="18:00" />
+          </div>
+          <div>
+            <label class="field-label" id="lbl-group-duration">Длительность (мин)</label>
+            <select id="group-duration">
+              <option value="45" id="opt-grp-dur-45">45 мин</option>
+              <option value="60" id="opt-grp-dur-60" selected>60 мин</option>
+              <option value="75" id="opt-grp-dur-75">75 мин</option>
+              <option value="90" id="opt-grp-dur-90">90 мин</option>
+            </select>
+          </div>
+        </div>
 
         <div class="grid-2 field-group">
           <div>
@@ -614,18 +610,18 @@
           <div>
             <label class="field-label" id="lbl-set-step">Шаг сетки (мин)</label>
             <select id="set-step-min">
-              <option value="15">15 мин</option>
-              <option value="30">30 мин</option>
-              <option value="60">60 мин</option>
+              <option value="15" id="opt-step-15">15 мин</option>
+              <option value="30" id="opt-step-30">30 мин</option>
+              <option value="60" id="opt-step-60">60 мин</option>
             </select>
           </div>
           <div>
             <label class="field-label" id="lbl-set-dur">Длительность (мин)</label>
             <select id="set-workout-duration">
-              <option value="30">30 мин</option>
-              <option value="45">45 мин</option>
-              <option value="60">60 мин</option>
-              <option value="90">90 мин</option>
+              <option value="30" id="opt-dur-30">30 мин</option>
+              <option value="45" id="opt-dur-45">45 мин</option>
+              <option value="60" id="opt-dur-60">60 мин</option>
+              <option value="90" id="opt-dur-90">90 мин</option>
             </select>
           </div>
         </div>
