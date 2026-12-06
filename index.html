@@ -459,11 +459,28 @@
     <div class="header">
       <h1 id="trainer-header-title">Кабинет тренера</h1>
       <div class="header-actions">
+        <button type="button" class="btn btn-sm btn-amber hidden" id="btn-open-admin" onclick="openAdminView()">👑 Admin</button>
         <button type="button" class="btn btn-sm btn-secondary lang-toggle-btn" onclick="toggleLang()">EN</button>
         <span class="role-badge" id="trainer-header-badge">Тренер</span>
       </div>
     </div>
+<!-- АДМИН-ПАНЕЛЬ -->
+  <div id="view-admin" class="hidden">
+    <div class="header">
+      <h1>👑 Admin Panel</h1>
+      <div class="header-actions">
+        <button type="button" class="btn btn-sm btn-secondary" onclick="closeAdminView()">← Кабинет</button>
+      </div>
+    </div>
 
+    <div id="admin-totals-box" class="card"></div>
+
+    <div class="field-group">
+      <input type="text" id="admin-search-input" placeholder="Поиск тренера по имени, @username или ID..." oninput="renderAdminTrainersList()" />
+    </div>
+
+    <div id="admin-trainers-list"></div>
+  </div>
     <div class="tabs" style="grid-template-columns: repeat(6, 1fr);">
       <button class="tab-btn active" id="tab-schedule" onclick="switchTrainerTab('schedule')">График</button>
       <button class="tab-btn" id="tab-all-bookings" onclick="switchTrainerTab('all-bookings')">Записи</button>
@@ -586,6 +603,16 @@
     </div>
 
     <div id="trainer-settings-tab" class="hidden">
+      <div class="card" id="trainer-sub-card">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
+          <div style="font-weight: 700; font-size: 14px;" id="tr-sub-title">Подписка Profitness</div>
+          <span class="pass-pill ok" id="tr-sub-badge">Активна</span>
+        </div>
+        <div style="font-size: 13px; color: var(--muted); margin-bottom: 10px;" id="tr-sub-desc"></div>
+        <button type="button" class="btn btn-primary" id="btn-buy-sub" onclick="buyTrainerSubscription()">
+          ⭐ Продлить на 30 дней
+        </button>
+      </div>
       <div class="card">
         <div style="font-weight: 700; font-size: 14px; margin-bottom: 6px;" id="tr-invite-title">Ссылка для записи ваших клиентов</div>
         <div style="font-size: 12px; color: var(--muted); margin-bottom: 10px;" id="tr-invite-desc">
