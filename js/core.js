@@ -356,7 +356,21 @@ function applyTranslations() {
   document.documentElement.lang = currentLang;
   const nextLabel = currentLang === 'ru' ? 'EN' : 'RU';
   document.querySelectorAll('.lang-toggle-btn').forEach(btn => { btn.textContent = nextLabel; });
+const unitMin = currentLang === 'en' ? 'min' : 'мин';
+const dayBtnsMap = {
+  0: t('dow')[0],
+  1: t('dow')[1],
+  2: t('dow')[2],
+  3: t('dow')[3],
+  4: t('dow')[4],
+  5: t('dow')[5],
+  6: t('dow')[6]
+};
+Object.entries(dayBtnsMap).forEach(([d, label]) => setTextIfExists(`grp-day-${d}`, label));
 
+[45, 60, 75, 90].forEach(m => setTextIfExists(`opt-grp-dur-${m}`, `${m} ${unitMin}`));
+[15, 30, 60].forEach(m => setTextIfExists(`opt-step-${m}`, `${m} ${unitMin}`));
+[30, 45, 60, 90].forEach(m => setTextIfExists(`opt-dur-${m}`, `${m} ${unitMin}`));
   setTextIfExists('loading-text', t('loading'));
   setTextIfExists('onb-subtitle', t('onbSubtitle'));
   setTextIfExists('onb-create-title', t('onbCreateTitle'));
