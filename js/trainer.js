@@ -106,7 +106,7 @@ async function saveTrainerSettings() {
       min_cancel_hours: Math.max(0, Number(document.getElementById('set-min-cancel-hours').value) || 0),
       allow_split: document.getElementById('set-allow-split').value === 'true',
       allow_same_day: document.getElementById('set-allow-same-day').value === 'true',
-      payment_info: document.getElementById('set-payment-info').value.trim()
+      payment_info: document.getElementById('set-payment-info').value.trim(),
       tz_offset_min: -new Date().getTimezoneOffset()
     });
 
@@ -357,7 +357,7 @@ async function openWorkoutModal(slotTime) {
         </a>
         <label class="field-label">Что делали на тренировке:</label>
         <textarea id="workout-notes-${b.id}" placeholder="Упражнения, рабочие веса...">${escapeHtml(b.notes || '')}</textarea>
-      <div class="btn-row">
+        <div class="btn-row">
           <button class="btn btn-sm btn-success" style="flex:1;" onclick="saveWorkoutNotes('${b.id}')">Сохранить заметку</button>
           <button class="btn btn-sm btn-secondary" onclick="openTrainerRescheduleModal('${b.id}', '${b.date}', '${b.start_time}', ${b.duration}, '${clientName}')">Перенести</button>
           <button class="btn btn-sm btn-danger" onclick="deleteBookingAsTrainer('${b.id}')">Отменить</button>
@@ -642,6 +642,7 @@ async function deleteClient(tgId, name) {
   if (!confirm(`Удалить клиента ${name} и закрыть ему доступ?`)) return;
   await setClientStatus(tgId, 'deleted');
 }
+
 let trainerRescheduleTarget = null;
 
 async function openTrainerRescheduleModal(bookingId, oldDate, oldTime, duration, clientName) {
@@ -720,6 +721,7 @@ async function submitTrainerReschedule(newDate, newTime) {
     await loadTrainerRescheduleSlots();
   }
 }
+
 function getReportRange(periodKey) {
   const now = new Date();
   const todayIso = formatDateLocal(now);
@@ -800,6 +802,7 @@ async function loadTrainerReport() {
     summaryEl.innerHTML = `<div style="color:var(--red); font-size:13px;">Ошибка отчёта: ${escapeHtml(err.message)}</div>`;
   }
 }
+
 let selectedGroupDays = [1, 3, 5];
 const DAY_LABELS_RU = { 0: 'Вс', 1: 'Пн', 2: 'Вт', 3: 'Ср', 4: 'Чт', 5: 'Пт', 6: 'Сб' };
 
@@ -944,50 +947,3 @@ async function loadTrainerGroupsTab() {
         `;
       }).join('');
     }
-
-    const activeSessions = sessions.filter(s => s.is_active);
-    const occurrences = [];
-    for (let i = 0; i <= 14; i++) {
-      const d = new Date();
-      d.setDate(d.getDate() + i);
-      const iso = formatDateLocal(d);
-      const dow = d.getDay();
-
-      for (const gs of activeSessions) {
-        const allowed = Array.isArray(gs.days_of_week) ? gs.days_of_week.map(Number) : [];
-        if (!allowed.includes(dow)) continue;
-        const members = bookings.filter(b => b.group_session_id === gs.id && b.session_date === iso);
-        occurrences.push({ gs, iso, dow, members });
-      }
-    }
-
-    if (!occurrences.length) {
-      occEl.innerHTML = `<div style="color:var(--muted); font-size:13px; text-align:center; padding:12px 0;">На ближайшие 2 недели активных групповых дат нет</div>`;
-      return;
-    }
-
-    occEl.innerHTML = occurrences.map(({ gs, iso, dow, members }) => {
-      const membersHtml = members.length
-        ? members.map(m => `
-            <div style="display:flex; justify-content:space-between; align-items:center; padding:5px 0; border-top:1px solid rgba(255,255,255,0.06); font-size:12px;">
-              <span>• ${escapeHtml(clientMap.get(Number(m.client_tg_id)) || ('ID ' + m.client_tg_id))}</span>
-              <button type="button" class="btn btn-sm btn-danger" style="padding:3px 8px; font-size:11px;" onclick="removeTrainerGroupBooking('${m.id}')">Снять</button>
-            </div>
-          `).join('')
-        : `<div style="font-size:12px; color:var(--muted); margin-top:6px;">Пока никто не записался</div>`;
-
-      return `
-        <div class="card">
-          <div style="display:flex; justify-content:space-between; align-items:center;">
-            <div style="font-weight:700; font-size:14px;">${formatDateRu(iso)} (${DAY_LABELS_RU[dow]}) · ${escapeHtml(gs.start_time)}</div>
-            <span style="font-size:12px; font-weight:700; color:var(--accent);">${members.length} / ${gs.max_participants}</span>
-          </div>
-          <div style="font-size:12px; color:var(--muted); margin-top:2px;">${escapeHtml(gs.title)}</div>
-          ${membersHtml}
-        </div>
-      `;
-    }).join('');
-  } catch (err) {
-    listEl.innerHTML = `<div style="color:var(--red); font-size:13px;">Ошибка загрузки: ${escapeHtml(err.message)}</div>`;
-  }
-}
