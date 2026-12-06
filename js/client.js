@@ -164,8 +164,8 @@ function getTrainerChatLink() {
 
 function getOnlineCallUrl() {
   const customUrl = String(activeTrainer?.online_meeting_url || '').trim();
-  if (customUrl) return customUrl;
-  return getTrainerChatLink();
+  if (!customUrl) return getTrainerChatLink();
+  return /^https?:\/\//i.test(customUrl) ? customUrl : `https://${customUrl}`;
 }
 
 function renderClientUpcoming(data) {
