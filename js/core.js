@@ -86,6 +86,13 @@ const I18N = {
     rescheduleModalTitle: 'Перенос тренировки',
     rescheduleFromLabel: (dateRu, time) => `Текущее время: <b>${dateRu} в ${time}</b>. Выберите новую дату и свободное окно:`,
     rescheduleConfirmBtn: 'Подтвердить перенос',
+    groupsSectionTitle: 'Групповые тренировки',
+    groupSpotsLeft: (left, max) => `Свободно мест: ${left} из ${max}`,
+    groupFullBadge: 'Мест нет',
+    groupJoinedBadge: 'Вы записаны',
+    groupJoinBtn: 'Записаться в группу',
+    groupLeaveBtn: 'Отменить запись',
+    groupConfirmLeave: (title, dateRu) => `Отменить запись в группе «${title}» на ${dateRu}?`,
     alertCancelTooLate: (h) => `Отменить тренировку можно не позднее чем за ${h} ч. Напишите тренеру напрямую.`,
     alertBookTooLate: 'Это время уже недоступно для записи по правилам расписания тренера.',
     confirmCancel: (dateRu, time) => `Отменить тренировку ${dateRu} в ${time}?`,
@@ -160,6 +167,13 @@ const I18N = {
     rescheduleModalTitle: 'Reschedule workout',
     rescheduleFromLabel: (dateRu, time) => `Current time: <b>${dateRu} at ${time}</b>. Select a new date and open slot:`,
     rescheduleConfirmBtn: 'Confirm reschedule',
+    groupsSectionTitle: 'Group workouts',
+    groupSpotsLeft: (left, max) => `Spots left: ${left} of ${max}`,
+    groupFullBadge: 'Full',
+    groupJoinedBadge: 'You are in',
+    groupJoinBtn: 'Join group',
+    groupLeaveBtn: 'Leave group',
+    groupConfirmLeave: (title, dateRu) => `Leave group "${title}" on ${dateRu}?`,
     alertCancelTooLate: (h) => `Workouts can only be cancelled at least ${h}h in advance. Please message the coach directly.`,
     alertBookTooLate: 'This time slot is no longer bookable according to the coach schedule rules.',
     confirmCancel: (dateRu, time) => `Cancel workout on ${dateRu} at ${time}?`,
@@ -270,6 +284,8 @@ function applyTranslations() {
   document.getElementById('client-header-title').textContent = t('clientHeader');
   document.getElementById('client-choose-date-title').textContent = t('chooseDate');
   document.getElementById('client-free-slots-title').textContent = t('freeSlotsTitle')(getTrainerConfig().workout_duration);
+  const groupsTitleEl = document.getElementById('client-groups-title');
+  if (groupsTitleEl) groupsTitleEl.textContent = t('groupsSectionTitle');
   if (typeof updateReminderButtonLabel === 'function') updateReminderButtonLabel();
   if (typeof renderClientPassCard === 'function') renderClientPassCard();
 }
