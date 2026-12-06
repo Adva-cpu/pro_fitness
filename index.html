@@ -547,7 +547,15 @@
             </select>
           </div>
         </div>
-
+        
+<div class="field-group">
+          <label class="field-label" id="lbl-group-format">Формат проведения</label>
+          <select id="group-is-online">
+            <option value="false" id="opt-group-offline" selected>В зале</option>
+            <option value="true" id="opt-group-online">Онлайн-видео</option>
+          </select>
+        </div>
+        
         <div class="btn-row" style="margin-top:6px;">
           <button type="button" class="btn btn-success" id="btn-save-group" style="flex:1;" onclick="saveGroupSessionForm()">Сохранить группу</button>
           <button type="button" class="btn btn-sm btn-secondary" id="btn-reset-group" onclick="resetGroupSessionForm()">Сброс</button>
@@ -658,7 +666,19 @@
           <label class="field-label" id="lbl-set-payment">Реквизиты или ссылка для оплаты (видят клиенты)</label>
           <textarea id="set-payment-info" style="min-height:68px;" placeholder="Например: Перевод по СБП +7 999 000-00-00 или ссылка на оплату"></textarea>
         </div>
+<div class="field-group">
+          <label class="field-label" id="lbl-set-online-mode">Формат тренировок</label>
+          <select id="set-online-mode">
+            <option value="offline_only" id="opt-mode-offline">Только в зале</option>
+            <option value="online_only" id="opt-mode-online">Только онлайн-видео</option>
+            <option value="both" id="opt-mode-both">Зал и онлайн на выбор клиента</option>
+          </select>
+        </div>
 
+        <div class="field-group">
+          <label class="field-label" id="lbl-set-meeting-url">Ссылка на видеокомнату (необязательно)</label>
+          <input type="url" id="set-online-meeting-url" placeholder="Zoom / Google Meet / Телемост — если пусто, звонок в чате Telegram" />
+        </div>
         <button class="btn btn-success" id="btn-save-settings" onclick="saveTrainerSettings()">Сохранить настройки</button>
       </div>
     </div>
