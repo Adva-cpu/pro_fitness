@@ -448,11 +448,13 @@ async function saveWorkoutNotes(bookingId) {
   }
 }
 
-function getApprovedClientsOptionsHtml(excludeTgIds = []) {
+function getApprovedClientsOptionsHtml(excludeTgIds = [], placeholderLabel = null) {
   const en = trLang() === 'en';
   const available = allClients.filter(c => c.status === 'approved' && !excludeTgIds.includes(Number(c.tg_id)));
   if (!available.length) return '';
-  return available.map(c => `<option value="${c.tg_id}">${escapeHtml(c.name)} (${Number(c.sessions_left || 0)} ${en ? 'left' : 'зан.'})</option>`).join('');
+  const firstLabel = placeholderLabel || (en ? 'Select client' : 'Выбор клиента');
+  return `<option value="" selected disabled>${escapeHtml(firstLabel)}</option>` +
+    available.map(c => `<option value="${c.tg_id}">${escapeHtml(c.name)} (${Number(c.sessions_left || 0)} ${en ? 'left' : 'зан.'})</option>`).join('');
 }
 
 function selectTrainerBookingVenue(isOnline) {
@@ -515,7 +517,9 @@ function openFreeSlotModal(time, blockedForHour) {
 async function createBookingAsTrainer(time, isSplit, selectId = 'manual-client-select') {
   const en = trLang() === 'en';
   const sel = document.getElementById(selectId);
-  if (!sel || !sel.value) return alert(en ? 'Select a client' : 'Выберите клиента');
+  if (!sel || !sel.value) {
+    return alert(en ? 'Please select a client' : 'Выберите клиента');
+  }
   const clientTgId = Number(sel.value);
   const onlineMode = activeTrainer?.online_mode || 'offline_only';
   const isOnline = onlineMode === 'online_only' ? true : (onlineMode === 'both' ? Boolean(window.__trainerPendingVenueOnline) : false);
