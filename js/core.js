@@ -496,6 +496,8 @@ async function toggleLang() {
     const nameVal = document.getElementById('set-trainer-name')?.value?.trim() || activeTrainer.name;
     const cfg = getTrainerConfig();
     api('update_trainer_settings', {
+      online_mode: document.getElementById('set-online-mode')?.value || activeTrainer.online_mode || 'offline_only',
+      online_meeting_url: (document.getElementById('set-online-meeting-url')?.value ?? activeTrainer.online_meeting_url ?? '').trim(),
       name: nameVal,
       work_start: document.getElementById('set-work-start')?.value || cfg.work_start,
       work_end: document.getElementById('set-work-end')?.value || cfg.work_end,
@@ -714,6 +716,9 @@ async function createTrainerAccount() {
       lang: currentLang,
       tz_offset_min: getClientTzOffsetMin()
     });
+    isAdminUserFlag = Boolean(res.is_admin);
+    if (res.stars_price) proStarsPrice = Number(res.stars_price);
+    document.getElementById('btn-open-admin')?.classList.toggle('hidden', !isAdminUserFlag);
     activeTrainer = res.trainer;
     isTrainerMode = true;
     applyTranslations();
