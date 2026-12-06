@@ -13,6 +13,21 @@ function getPassBadgeHtml(sessionsLeft) {
   return `<span class="pass-pill ok">Абонемент: ${n} зан.</span>`;
 }
 
+function getTrainerOnlineCallLink(clientObj = null) {
+  const rawUrl = String(activeTrainer?.online_meeting_url || '').trim();
+  if (rawUrl) {
+    return /^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`;
+  }
+  if (clientObj) return getContactLink(clientObj);
+  return '#';
+}
+
+function getOnlineBadgeHtml(isOnline) {
+  if (!isOnline) return '';
+  const en = trLang() === 'en';
+  return ` • <span style="color:var(--green); font-weight:700;">🎥 ${en ? 'Online' : 'Онлайн'}</span>`;
+}
+
 async function adjustClientSessions(clientTgId, delta, reopenModalType = null, slotTime = null) {
   try {
     await api('adjust_client_sessions', {
@@ -87,6 +102,10 @@ function fillTrainerSettingsForm() {
   document.getElementById('set-allow-split').value = String(cfg.allow_split);
   document.getElementById('set-allow-same-day').value = String(cfg.allow_same_day);
   document.getElementById('set-payment-info').value = activeTrainer.payment_info || '';
+  const modeEl = document.getElementById('set-online-mode');
+  if (modeEl) modeEl.value = activeTrainer.online_mode || 'offline_only';
+  const urlEl = document.getElementById('set-online-meeting-url');
+  if (urlEl) urlEl.value = activeTrainer.online_meeting_url || '';
 }
 
 async function copyTrainerInviteLink() {
@@ -114,6 +133,8 @@ async function saveTrainerSettings() {
       min_cancel_hours: Math.max(0, Number(document.getElementById('set-min-cancel-hours').value) || 0),
       allow_split: document.getElementById('set-allow-split').value === 'true',
       allow_same_day: document.getElementById('set-allow-same-day').value === 'true',
+      online_mode: document.getElementById('set-online-mode')?.value || 'offline_only',
+      online_meeting_url: document.getElementById('set-online-meeting-url')?.value.trim() || '',
       payment_info: document.getElementById('set-payment-info').value.trim(),
       tz_offset_min: -new Date().getTimezoneOffset(),
       lang: trLang()
@@ -165,9 +186,10 @@ async function loadAllUpcomingBookings() {
         const fallbackClient = en ? 'Client' : 'Клиент';
         const names = group.map(x => escapeHtml(clientMap.get(Number(x.client_tg_id))?.name || fallbackClient)).join(' + ');
         const isSplit = group.some(x => x.is_split);
-        const subText = isSplit
+        const isOnline = group.some(x => x.is_online);
+        const subText = (isSplit
           ? (en ? `Split (${group.length}/2)` : `Сплит (${group.length}/2)`)
-          : (en ? 'Personal' : 'Персональная');
+          : (en ? 'Personal' : 'Персональная')) + getOnlineBadgeHtml(isOnline);
 
         return `
           <div class="trainer-slot workout" style="${isSplit ? 'border-left-color: var(--green);' : ''}" onclick="openBookingFromList('${dateIso}', '${time}')">
@@ -219,9 +241,10 @@ function renderTrainerDay() {
           return escapeHtml((c?.name || (en ? 'Client' : 'Клиент')) + left);
         }).join(' + ');
         const isSplit = exactBookings.some(b => b.is_split);
-        const subLabel = isSplit
+        const isOnline = exactBookings.some(b => b.is_online);
+        const subLabel = (isSplit
           ? (en ? `Split (${exactBookings.length}/2)` : `Сплит (${exactBookings.length}/2)`)
-          : (en ? 'Personal' : 'Персональная');
+          : (en ? 'Personal' : 'Персональная')) + getOnlineBadgeHtml(isOnline);
         const hasNote = exactBookings.some(b => b.notes && b.notes.trim().length > 0);
 
         return `
@@ -359,19 +382,26 @@ async function openWorkoutModal(slotTime) {
   const blocks = await Promise.all(list.map(async (b, idx) => {
     const clientObj = clientMap.get(Number(b.client_tg_id));
     const contactUrl = getContactLink(clientObj || { tg_id: b.client_tg_id });
+    const callUrl = getTrainerOnlineCallLink(clientObj || { tg_id: b.client_tg_id });
     const clientName = escapeHtml(clientObj?.name || (en ? 'Client' : 'Клиент'));
     const passHtml = renderPassControlsHtml(clientObj, 'workout', slotTime);
     const anketaHtml = renderClientAnketaHtml(clientObj);
     const historyHtml = await loadClientHistoryHtml(b.client_tg_id, b.id);
+    const onlineBtnHtml = b.is_online
+      ? `<a href="${escapeHtml(callUrl)}" target="_blank" class="btn btn-success" style="margin-bottom:10px;">🎥 ${en ? 'Join video call' : 'Войти в видеозвонок'}</a>`
+      : '';
 
     return `
       <div style="${idx > 0 ? 'margin-top:18px; padding-top:18px; border-top:1px solid var(--border);' : ''}">
         <div style="font-weight:700; margin-bottom:8px;">
-          ${clientName} ${b.is_split ? `<span style="font-size:11px; color:var(--green);">(${en ? 'Split' : 'Сплит'})</span>` : ''}
+          ${clientName}
+          ${b.is_split ? `<span style="font-size:11px; color:var(--green);">(${en ? 'Split' : 'Сплит'})</span>` : ''}
+          ${b.is_online ? `<span style="font-size:11px; color:var(--green);">• 🎥 ${en ? 'Online' : 'Онлайн'}</span>` : ''}
         </div>
         ${passHtml}
         ${anketaHtml}
         ${historyHtml}
+        ${onlineBtnHtml}
         <a href="${contactUrl}" target="_blank" class="btn btn-primary" style="margin-bottom:10px;">
           ${en ? `Message ${clientName} in Telegram` : `Написать ${clientName} в Telegram`}
         </a>
@@ -424,10 +454,36 @@ function getApprovedClientsOptionsHtml(excludeTgIds = []) {
   return available.map(c => `<option value="${c.tg_id}">${escapeHtml(c.name)} (${Number(c.sessions_left || 0)} ${en ? 'left' : 'зан.'})</option>`).join('');
 }
 
+function selectTrainerBookingVenue(isOnline) {
+  window.__trainerPendingVenueOnline = Boolean(isOnline);
+  const gymBtn = document.getElementById('tr-venue-btn-gym');
+  const onlineBtn = document.getElementById('tr-venue-btn-online');
+  if (gymBtn) {
+    gymBtn.classList.toggle('btn-primary', !isOnline);
+    gymBtn.classList.toggle('btn-secondary', isOnline);
+  }
+  if (onlineBtn) {
+    onlineBtn.classList.toggle('btn-primary', isOnline);
+    onlineBtn.classList.toggle('btn-secondary', !isOnline);
+  }
+}
+
 function openFreeSlotModal(time, blockedForHour) {
   const cfg = getTrainerConfig();
   const en = trLang() === 'en';
   const clientOptions = getApprovedClientsOptionsHtml();
+  const onlineMode = activeTrainer?.online_mode || 'offline_only';
+  window.__trainerPendingVenueOnline = onlineMode === 'online_only';
+
+  const venueSelectorHtml = onlineMode === 'both' ? `
+    <div class="field-group" style="margin-bottom:10px;">
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+        <button type="button" id="tr-venue-btn-gym" class="btn btn-sm btn-primary" onclick="selectTrainerBookingVenue(false)">🏋️ ${en ? 'In gym' : 'В зале'}</button>
+        <button type="button" id="tr-venue-btn-online" class="btn btn-sm btn-secondary" onclick="selectTrainerBookingVenue(true)">🎥 ${en ? 'Online video' : 'Онлайн'}</button>
+      </div>
+    </div>
+  ` : '';
+
   const manualBookingHtml = !blockedForHour ? `
     <div style="margin-bottom: 18px; padding-bottom: 18px; border-bottom: 1px solid var(--border);">
       <div style="font-weight: 700; font-size: 14px; margin-bottom: 8px;">${en ? `Book client (${cfg.workout_duration} min)` : `Записать клиента (${cfg.workout_duration} мин)`}</div>
@@ -435,6 +491,7 @@ function openFreeSlotModal(time, blockedForHour) {
         <select id="manual-client-select" style="margin-bottom: 10px;">
           ${clientOptions}
         </select>
+        ${venueSelectorHtml}
         <div class="btn-row">
           <button class="btn btn-sm btn-primary" style="flex:1;" onclick="createBookingAsTrainer('${time}', false)">${en ? 'Personal' : 'Персональная'}</button>
           ${cfg.allow_split ? `<button class="btn btn-sm btn-success" style="flex:1;" onclick="createBookingAsTrainer('${time}', true)">${en ? 'Split' : 'Сплит'}</button>` : ''}
@@ -459,12 +516,15 @@ async function createBookingAsTrainer(time, isSplit, selectId = 'manual-client-s
   const sel = document.getElementById(selectId);
   if (!sel || !sel.value) return alert(en ? 'Select a client' : 'Выберите клиента');
   const clientTgId = Number(sel.value);
+  const onlineMode = activeTrainer?.online_mode || 'offline_only';
+  const isOnline = onlineMode === 'online_only' ? true : (onlineMode === 'both' ? Boolean(window.__trainerPendingVenueOnline) : false);
 
   try {
     await api('trainer_book', {
       date: selectedDate,
       start_time: time,
       is_split: isSplit,
+      is_online: isOnline,
       client_tg_id: clientTgId
     });
     closeModal();
@@ -877,6 +937,8 @@ function resetGroupSessionForm() {
   document.getElementById('group-duration').value = '60';
   document.getElementById('group-max-participants').value = '8';
   document.getElementById('group-is-active').value = 'true';
+  const onlineEl = document.getElementById('group-is-online');
+  if (onlineEl) onlineEl.value = 'false';
 }
 
 function editGroupSessionForm(sessionObj) {
@@ -890,6 +952,8 @@ function editGroupSessionForm(sessionObj) {
   document.getElementById('group-duration').value = String(sessionObj.duration || 60);
   document.getElementById('group-max-participants').value = String(sessionObj.max_participants || 8);
   document.getElementById('group-is-active').value = String(sessionObj.is_active !== false);
+  const onlineEl = document.getElementById('group-is-online');
+  if (onlineEl) onlineEl.value = String(Boolean(sessionObj.is_online));
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
@@ -904,6 +968,7 @@ async function saveGroupSessionForm() {
   const duration = Number(document.getElementById('group-duration').value) || 60;
   const max_participants = Math.min(50, Math.max(2, Number(document.getElementById('group-max-participants').value) || 8));
   const is_active = document.getElementById('group-is-active').value === 'true';
+  const is_online = document.getElementById('group-is-online')?.value === 'true';
 
   try {
     await api('save_group_session', {
@@ -913,7 +978,8 @@ async function saveGroupSessionForm() {
       start_time,
       duration,
       max_participants,
-      is_active
+      is_active,
+      is_online
     });
     resetGroupSessionForm();
     await loadTrainerGroupsTab();
@@ -981,7 +1047,7 @@ async function loadTrainerGroupsTab() {
               <div>
                 <div style="font-weight:700; font-size:14px;">${escapeHtml(s.title)}</div>
                 <div style="font-size:12px; color:var(--muted); margin-top:3px;">
-                  ${escapeHtml(daysStr)} • ${escapeHtml(s.start_time)} (${s.duration} ${en ? 'min' : 'мин'}) • ${en ? `up to ${s.max_participants}` : `до ${s.max_participants} чел.`}
+                  ${escapeHtml(daysStr)} • ${escapeHtml(s.start_time)} (${s.duration} ${en ? 'min' : 'мин'}) • ${en ? `up to ${s.max_participants}` : `до ${s.max_participants} чел.`}${getOnlineBadgeHtml(s.is_online)}
                 </div>
               </div>
               ${statusBadge}
@@ -1032,7 +1098,7 @@ async function loadTrainerGroupsTab() {
             <div style="font-weight:700; font-size:14px;">${formatDateRu(iso)} (${dayLabels[dow]}) · ${escapeHtml(gs.start_time)}</div>
             <span style="font-size:12px; font-weight:700; color:var(--accent);">${members.length} / ${gs.max_participants}</span>
           </div>
-          <div style="font-size:12px; color:var(--muted); margin-top:2px;">${escapeHtml(gs.title)}</div>
+          <div style="font-size:12px; color:var(--muted); margin-top:2px;">${escapeHtml(gs.title)}${getOnlineBadgeHtml(gs.is_online)}</div>
           ${membersHtml}
         </div>
       `;
