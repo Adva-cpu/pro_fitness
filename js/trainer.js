@@ -1107,3 +1107,190 @@ async function loadTrainerGroupsTab() {
     listEl.innerHTML = `<div style="color:var(--red); font-size:13px;">${en ? 'Load error: ' : 'Ошибка загрузки: '}${escapeHtml(err.message)}</div>`;
   }
 }
+function isTrainerSubActive() {
+  if (!activeTrainer || activeTrainer.is_active === false) return false;
+  if (isAdminUserFlag || activeTrainer.plan === 'unlimited') return true;
+  if (!activeTrainer.subscription_until) return false;
+  return new Date(activeTrainer.subscription_until).getTime() > Date.now();
+}
+
+function renderTrainerSubscriptionCard() {
+  const titleEl = document.getElementById('tr-sub-title');
+  const badgeEl = document.getElementById('tr-sub-badge');
+  const descEl = document.getElementById('tr-sub-desc');
+  const btnEl = document.getElementById('btn-buy-sub');
+  if (!titleEl || !badgeEl || !descEl || !btnEl || !activeTrainer) return;
+
+  const en = trLang() === 'en';
+  titleEl.textContent = en ? 'Profitness Subscription' : 'Подписка Profitness';
+  btnEl.textContent = en
+    ? `⭐ Renew for 30 days (${proStarsPrice} Stars)`
+    : `⭐ Продлить на 30 дней (${proStarsPrice} Stars)`;
+
+  if (isAdminUserFlag || activeTrainer.plan === 'unlimited') {
+    badgeEl.className = 'pass-pill ok';
+    badgeEl.textContent = en ? 'Unlimited VIP' : 'Безлимит VIP';
+    descEl.textContent = en
+      ? 'Full access without expiration.'
+      : 'Полный доступ ко всем функциям без срока действия.';
+    btnEl.classList.add('hidden');
+    return;
+  }
+
+  btnEl.classList.remove('hidden');
+  const active = isTrainerSubActive();
+  const untilStr = activeTrainer.subscription_until ? formatDateRu(activeTrainer.subscription_until.slice(0, 10)) : '';
+
+  if (active) {
+    const planLabel = activeTrainer.plan === 'trial' ? (en ? 'Trial' : 'Триал') : 'Pro';
+    badgeEl.className = 'pass-pill ok';
+    badgeEl.textContent = `${planLabel} • ${en ? 'Active' : 'Активна'}`;
+    descEl.textContent = en
+      ? `Active until ${untilStr}. Renew anytime — +30 days will be added to your current end date.`
+      : `Доступ активен до ${untilStr}. При продлении +30 дней добавятся к текущей дате.`;
+  } else {
+    badgeEl.className = 'pass-pill zero';
+    badgeEl.textContent = en ? 'Expired' : 'Истекла';
+    descEl.textContent = en
+      ? 'Subscription expired. Viewing schedule is available, but approving clients and creating bookings/groups is paused until renewal.'
+      : 'Срок подписки истёк. Просмотр графика доступен, но одобрение клиентов и создание записей/групп приостановлены до продления.';
+  }
+}
+
+async function buyTrainerSubscription() {
+  const en = trLang() === 'en';
+  const btn = document.getElementById('btn-buy-sub');
+  if (btn) btn.disabled = true;
+
+  try {
+    const res = await api('create_subscription_invoice', {});
+    if (!res.invoice_link) throw new Error('No invoice link');
+
+    if (tg?.openInvoice) {
+      tg.openInvoice(res.invoice_link, async (status) => {
+        if (btn) btn.disabled = false;
+        if (status === 'paid') {
+          alert(en ? 'Payment successful! Renewing access...' : 'Оплата прошла! Обновляем доступ...');
+          await initApp();
+        }
+      });
+    } else {
+      window.open(res.invoice_link, '_blank');
+      if (btn) btn.disabled = false;
+    }
+  } catch (err) {
+    if (btn) btn.disabled = false;
+    alert((en ? 'Payment error: ' : 'Ошибка запуска оплаты: ') + err.message);
+  }
+}
+
+let adminTrainersCache = [];
+
+async function openAdminView() {
+  if (!isAdminUserFlag) return;
+  showView('view-admin');
+  const totalsEl = document.getElementById('admin-totals-box');
+  const listEl = document.getElementById('admin-trainers-list');
+  totalsEl.innerHTML = `<div style="color:var(--muted); font-size:13px;">Загрузка статистики...</div>`;
+  listEl.innerHTML = '';
+
+  try {
+    const res = await api('admin_get_dashboard', {});
+    adminTrainersCache = res.trainers || [];
+    const tot = res.totals || { trainers: 0, active_trainers: 0, approved_clients: 0, workouts: 0 };
+
+    totalsEl.innerHTML = `
+      <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:6px; text-align:center;">
+        <div style="background:var(--bg); border:1px solid var(--border); border-radius:10px; padding:8px 4px;">
+          <div style="font-size:18px; font-weight:700; color:var(--accent);">${tot.trainers}</div>
+          <div style="font-size:10px; color:var(--muted);">Тренеров</div>
+        </div>
+        <div style="background:var(--bg); border:1px solid var(--border); border-radius:10px; padding:8px 4px;">
+          <div style="font-size:18px; font-weight:700; color:var(--green);">${tot.active_trainers}</div>
+          <div style="font-size:10px; color:var(--muted);">Активных</div>
+        </div>
+        <div style="background:var(--bg); border:1px solid var(--border); border-radius:10px; padding:8px 4px;">
+          <div style="font-size:18px; font-weight:700; color:var(--text);">${tot.approved_clients}</div>
+          <div style="font-size:10px; color:var(--muted);">Клиентов</div>
+        </div>
+        <div style="background:var(--bg); border:1px solid var(--border); border-radius:10px; padding:8px 4px;">
+          <div style="font-size:18px; font-weight:700; color:var(--amber);">${tot.workouts}</div>
+          <div style="font-size:10px; color:var(--muted);">Тренировок</div>
+        </div>
+      </div>
+    `;
+
+    renderAdminTrainersList();
+  } catch (err) {
+    totalsEl.innerHTML = `<div style="color:var(--red); font-size:13px;">Ошибка: ${escapeHtml(err.message)}</div>`;
+  }
+}
+
+function closeAdminView() {
+  showView('view-trainer');
+}
+
+function renderAdminTrainersList() {
+  const listEl = document.getElementById('admin-trainers-list');
+  const q = (document.getElementById('admin-search-input')?.value || '').trim().toLowerCase();
+
+  const filtered = adminTrainersCache.filter(tr => {
+    if (!q) return true;
+    return String(tr.name || '').toLowerCase().includes(q)
+      || String(tr.username || '').toLowerCase().includes(q)
+      || String(tr.tg_id).includes(q);
+  });
+
+  if (!filtered.length) {
+    listEl.innerHTML = `<div style="color:var(--muted); font-size:13px; text-align:center; padding:16px 0;">Тренеры не найдены</div>`;
+    return;
+  }
+
+  listEl.innerHTML = filtered.map(tr => {
+    const isUnlim = tr.plan === 'unlimited';
+    const isActiveSub = isUnlim || (tr.is_active !== false && tr.subscription_until && new Date(tr.subscription_until).getTime() > Date.now());
+    const untilText = isUnlim
+      ? 'VIP безлимит'
+      : (tr.subscription_until ? `до ${formatDateRu(tr.subscription_until.slice(0, 10))}` : 'нет даты');
+
+    const pillClass = tr.is_active === false ? 'zero' : (isActiveSub ? 'ok' : 'low');
+    const statusLabel = tr.is_active === false
+      ? 'Заблокирован'
+      : `${(tr.plan || 'trial').toUpperCase()} (${untilText})`;
+
+    return `
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+          <div>
+            <div style="font-weight:700; font-size:14px;">${escapeHtml(tr.name)} <span style="font-size:11px; color:var(--muted);">[${(tr.lang || 'ru').toUpperCase()}]</span></div>
+            <div style="font-size:12px; color:var(--muted); margin-top:2px;">
+              ${tr.username ? '@' + escapeHtml(tr.username) : 'ID: ' + tr.tg_id} • Клиентов: <b>${tr.clients_count}</b> • Занятий: <b>${tr.workouts_count}</b>
+            </div>
+            <span class="pass-pill ${pillClass}">${statusLabel}</span>
+          </div>
+          <a href="${getContactLink(tr)}" target="_blank" class="btn btn-sm btn-secondary">Чат</a>
+        </div>
+
+        <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:6px; margin-top:10px;">
+          <button type="button" class="btn btn-sm btn-success" onclick="adminUpdateTrainer(${tr.tg_id}, 'add_days', 30)">+30 дн</button>
+          <button type="button" class="btn btn-sm btn-primary" onclick="adminUpdateTrainer(${tr.tg_id}, 'add_days', 90)">+90 дн</button>
+          <button type="button" class="btn btn-sm btn-secondary" onclick="adminUpdateTrainer(${tr.tg_id}, 'set_unlimited')">VIP</button>
+          <button type="button" class="btn btn-sm btn-danger" onclick="adminUpdateTrainer(${tr.tg_id}, 'toggle_active')">${tr.is_active === false ? 'Разблок' : 'Блок'}</button>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+async function adminUpdateTrainer(targetTgId, op, days = 30) {
+  try {
+    await api('admin_update_trainer', {
+      target_tg_id: targetTgId,
+      op,
+      days
+    });
+    await openAdminView();
+  } catch (err) {
+    alert('Ошибка обновления: ' + err.message);
+  }
+}
