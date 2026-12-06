@@ -1,5 +1,13 @@
+const trLang = () => (currentLang === 'en' ? 'en' : 'ru');
+const trDow = () => (trLang() === 'en' ? ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] : ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб']);
+
 function getPassBadgeHtml(sessionsLeft) {
   const n = Number(sessionsLeft || 0);
+  if (trLang() === 'en') {
+    if (n <= 0) return `<span class="pass-pill zero">Pass: 0 left</span>`;
+    if (n === 1) return `<span class="pass-pill low">Pass: 1 left</span>`;
+    return `<span class="pass-pill ok">Pass: ${n} left</span>`;
+  }
   if (n <= 0) return `<span class="pass-pill zero">Абонемент: 0 зан.</span>`;
   if (n === 1) return `<span class="pass-pill low">Абонемент: 1 зан.</span>`;
   return `<span class="pass-pill ok">Абонемент: ${n} зан.</span>`;
@@ -19,7 +27,7 @@ async function adjustClientSessions(clientTgId, delta, reopenModalType = null, s
       await openWorkoutModal(slotTime);
     }
   } catch (err) {
-    alert('Ошибка изменения баланса: ' + err.message);
+    alert((trLang() === 'en' ? 'Balance error: ' : 'Ошибка изменения баланса: ') + err.message);
   }
 }
 
@@ -85,7 +93,7 @@ async function copyTrainerInviteLink() {
   const url = getTrainerInviteUrl();
   try {
     await navigator.clipboard.writeText(url);
-    alert('Ссылка скопирована!');
+    alert(trLang() === 'en' ? 'Link copied!' : 'Ссылка скопирована!');
   } catch {
     alert(url);
   }
@@ -93,7 +101,7 @@ async function copyTrainerInviteLink() {
 
 async function saveTrainerSettings() {
   const name = document.getElementById('set-trainer-name').value.trim();
-  if (!name) return alert('Введите имя');
+  if (!name) return alert(trLang() === 'en' ? 'Please enter your name' : 'Введите имя');
 
   try {
     const res = await api('update_trainer_settings', {
@@ -107,26 +115,28 @@ async function saveTrainerSettings() {
       allow_split: document.getElementById('set-allow-split').value === 'true',
       allow_same_day: document.getElementById('set-allow-same-day').value === 'true',
       payment_info: document.getElementById('set-payment-info').value.trim(),
-      tz_offset_min: -new Date().getTimezoneOffset()
+      tz_offset_min: -new Date().getTimezoneOffset(),
+      lang: trLang()
     });
 
     activeTrainer = res.trainer;
     document.getElementById('trainer-header-badge').textContent = res.trainer.name;
-    alert('Настройки сохранены');
+    alert(trLang() === 'en' ? 'Settings saved' : 'Настройки сохранены');
     await refreshTrainerScreen();
   } catch (err) {
-    alert('Ошибка сохранения настроек: ' + err.message);
+    alert((trLang() === 'en' ? 'Failed to save settings: ' : 'Ошибка сохранения настроек: ') + err.message);
   }
 }
 
 async function loadAllUpcomingBookings() {
   const today = formatDateLocal(new Date());
   const container = document.getElementById('all-bookings-list');
+  const en = trLang() === 'en';
   try {
     const res = await api('get_all_upcoming', { today });
     const data = res.bookings || [];
     if (!data.length) {
-      container.innerHTML = `<div style="color:var(--muted); font-size:14px; text-align:center; padding:24px 0;">Предстоящих записей пока нет</div>`;
+      container.innerHTML = `<div style="color:var(--muted); font-size:14px; text-align:center; padding:24px 0;">${en ? 'No upcoming bookings yet' : 'Предстоящих записей пока нет'}</div>`;
       return;
     }
 
@@ -137,11 +147,11 @@ async function loadAllUpcomingBookings() {
       byDate[b.date].push(b);
     });
 
-    const daysRu = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
+    const daysList = trDow();
 
     container.innerHTML = Object.keys(byDate).map(dateIso => {
       const [y, m, d] = dateIso.split('-').map(Number);
-      const dow = daysRu[new Date(y, m - 1, d).getDay()];
+      const dow = daysList[new Date(y, m - 1, d).getDay()];
       const list = byDate[dateIso];
 
       const byTime = {};
@@ -152,9 +162,12 @@ async function loadAllUpcomingBookings() {
 
       const itemsHtml = Object.keys(byTime).map(time => {
         const group = byTime[time];
-        const names = group.map(x => escapeHtml(clientMap.get(Number(x.client_tg_id))?.name || 'Клиент')).join(' + ');
+        const fallbackClient = en ? 'Client' : 'Клиент';
+        const names = group.map(x => escapeHtml(clientMap.get(Number(x.client_tg_id))?.name || fallbackClient)).join(' + ');
         const isSplit = group.some(x => x.is_split);
-        const subText = isSplit ? `Сплит (${group.length}/2)` : 'Персональная';
+        const subText = isSplit
+          ? (en ? `Split (${group.length}/2)` : `Сплит (${group.length}/2)`)
+          : (en ? 'Personal' : 'Персональная');
 
         return `
           <div class="trainer-slot workout" style="${isSplit ? 'border-left-color: var(--green);' : ''}" onclick="openBookingFromList('${dateIso}', '${time}')">
@@ -174,7 +187,7 @@ async function loadAllUpcomingBookings() {
       `;
     }).join('');
   } catch (err) {
-    container.innerHTML = `<div style="color:var(--red); font-size:13px;">Ошибка загрузки: ${escapeHtml(err.message)}</div>`;
+    container.innerHTML = `<div style="color:var(--red); font-size:13px;">${en ? 'Load error: ' : 'Ошибка загрузки: '}${escapeHtml(err.message)}</div>`;
   }
 }
 
@@ -190,6 +203,7 @@ function renderTrainerDay() {
   const clientMap = new Map(allClients.map(c => [Number(c.tg_id), c]));
   const allSlots = generateAllSlots();
   const container = document.getElementById('trainer-slots-list');
+  const en = trLang() === 'en';
 
   container.innerHTML = allSlots.map(time => {
     const exactBookings = dayBookings.filter(b => b.start_time === time);
@@ -201,11 +215,13 @@ function renderTrainerDay() {
       if (first.type === 'workout') {
         const names = exactBookings.map(b => {
           const c = clientMap.get(Number(b.client_tg_id));
-          const left = c ? ` (${Number(c.sessions_left || 0)} зан.)` : '';
-          return escapeHtml((c?.name || 'Клиент') + left);
+          const left = c ? (en ? ` (${Number(c.sessions_left || 0)} left)` : ` (${Number(c.sessions_left || 0)} зан.)`) : '';
+          return escapeHtml((c?.name || (en ? 'Client' : 'Клиент')) + left);
         }).join(' + ');
         const isSplit = exactBookings.some(b => b.is_split);
-        const subLabel = isSplit ? `Сплит (${exactBookings.length}/2)` : 'Персональная';
+        const subLabel = isSplit
+          ? (en ? `Split (${exactBookings.length}/2)` : `Сплит (${exactBookings.length}/2)`)
+          : (en ? 'Personal' : 'Персональная');
         const hasNote = exactBookings.some(b => b.notes && b.notes.trim().length > 0);
 
         return `
@@ -214,7 +230,7 @@ function renderTrainerDay() {
             <div class="slot-info">
               <div class="slot-title">${names}</div>
               <div class="slot-sub">${time} – ${endTime} • ${subLabel}</div>
-              ${hasNote ? `<div class="note-indicator">Есть заметка о тренировке</div>` : ''}
+              ${hasNote ? `<div class="note-indicator">${en ? 'Has workout note' : 'Есть заметка о тренировке'}</div>` : ''}
             </div>
             <span style="color:var(--muted);">›</span>
           </div>`;
@@ -224,7 +240,7 @@ function renderTrainerDay() {
         <div class="trainer-slot personal" onclick="openPersonalModal('${first.id}')">
           <div class="slot-time">${time}</div>
           <div class="slot-info">
-            <div class="slot-title">Личное время</div>
+            <div class="slot-title">${en ? 'Personal time' : 'Личное время'}</div>
             <div class="slot-sub">${time} – ${endTime} ${first.notes ? '• ' + escapeHtml(first.notes) : ''}</div>
           </div>
           <span style="color:var(--amber);">✕</span>
@@ -244,21 +260,22 @@ function renderTrainerDay() {
         <div class="slot-time">${time}</div>
         <div class="slot-info">
           <div class="slot-title" style="color:var(--muted); font-weight:500;">
-            ${blockedForHour ? 'Автоблок для клиентов' : 'Свободно'}
+            ${blockedForHour ? (en ? 'Auto-blocked for clients' : 'Автоблок для клиентов') : (en ? 'Available' : 'Свободно')}
           </div>
         </div>
-        <span style="font-size:12px; color:var(--muted);">+ Открыть</span>
+        <span style="font-size:12px; color:var(--muted);">${en ? '+ Open' : '+ Открыть'}</span>
       </div>`;
   }).join('');
 }
 
 function renderClientAnketaHtml(u) {
   if (!u) return '';
+  const en = trLang() === 'en';
   const rows = [
-    { label: 'Цели', val: u.goals },
-    { label: 'Особенности здоровья', val: u.contraindications, warn: true },
-    { label: 'Травмы', val: u.injuries, warn: true },
-    { label: 'Опыт', val: u.experience }
+    { label: en ? 'Goals' : 'Цели', val: u.goals },
+    { label: en ? 'Health' : 'Особенности здоровья', val: u.contraindications, warn: true },
+    { label: en ? 'Injuries' : 'Травмы', val: u.injuries, warn: true },
+    { label: en ? 'Experience' : 'Опыт', val: u.experience }
   ].filter(r => r.val && r.val.trim().length > 0);
 
   if (!rows.length) return '';
@@ -279,12 +296,13 @@ function renderPassControlsHtml(clientObj, reopenType, slotTime = null) {
   if (!clientObj) return '';
   const n = Number(clientObj.sessions_left || 0);
   const slotArg = slotTime ? `'${slotTime}'` : 'null';
+  const en = trLang() === 'en';
 
   return `
     <div style="background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px;">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-        <span style="font-size:12px; color:var(--muted); font-weight:600;">Абонемент клиента</span>
-        <span style="font-size:13px; font-weight:700; color:${n <= 1 ? 'var(--amber)' : 'var(--green)'};">Осталось: ${n} зан.</span>
+        <span style="font-size:12px; color:var(--muted); font-weight:600;">${en ? 'Client pass' : 'Абонемент клиента'}</span>
+        <span style="font-size:13px; font-weight:700; color:${n <= 1 ? 'var(--amber)' : 'var(--green)'};">${en ? `Left: ${n}` : `Осталось: ${n} зан.`}</span>
       </div>
       <div style="display:grid; grid-template-columns: repeat(5, 1fr); gap:6px;">
         <button type="button" class="btn btn-sm btn-danger" onclick="adjustClientSessions(${clientObj.tg_id}, -1, '${reopenType}', ${slotArg})">-1</button>
@@ -298,17 +316,18 @@ function renderPassControlsHtml(clientObj, reopenType, slotTime = null) {
 }
 
 async function loadClientHistoryHtml(clientTgId, excludeBookingId = null) {
+  const en = trLang() === 'en';
   try {
     const res = await api('get_client_history', { client_tg_id: clientTgId });
     const items = (res.history || []).filter(x => String(x.id) !== String(excludeBookingId)).slice(0, 5);
     if (!items.length) {
-      return `<div style="font-size:12px; color:var(--muted); margin-bottom:10px;">Прошлых заметок по тренировкам пока нет</div>`;
+      return `<div style="font-size:12px; color:var(--muted); margin-bottom:10px;">${en ? 'No past workout notes yet' : 'Прошлых заметок по тренировкам пока нет'}</div>`;
     }
 
     return `
       <div style="background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px;">
         <div style="font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px; margin-bottom: 6px;">
-          История тренировок (${items.length})
+          ${en ? `Workout history (${items.length})` : `История тренировок (${items.length})`}
         </div>
         ${items.map(h => `
           <div style="font-size: 12px; padding: 5px 0; border-top: 1px solid rgba(255,255,255,0.05);">
@@ -327,19 +346,20 @@ async function openWorkoutModal(slotTime) {
   const list = dayBookings.filter(x => x.start_time === slotTime && x.type === 'workout');
   if (!list.length) return;
 
+  const en = trLang() === 'en';
   const clientMap = new Map(allClients.map(c => [Number(c.tg_id), c]));
   const endTime = minToTime(timeToMin(slotTime) + list[0].duration);
   const firstClient = clientMap.get(Number(list[0].client_tg_id));
   const title = list.length > 1
-    ? `Сплит (${slotTime}–${endTime})`
-    : `${escapeHtml(firstClient?.name || 'Клиент')} (${slotTime}–${endTime})`;
+    ? `${en ? 'Split' : 'Сплит'} (${slotTime}–${endTime})`
+    : `${escapeHtml(firstClient?.name || (en ? 'Client' : 'Клиент'))} (${slotTime}–${endTime})`;
 
-  openModal(title, `<div style="color:var(--muted); font-size:13px; padding:12px 0;">Загрузка карточки и истории...</div>`);
+  openModal(title, `<div style="color:var(--muted); font-size:13px; padding:12px 0;">${en ? 'Loading profile and history...' : 'Загрузка карточки и истории...'}</div>`);
 
   const blocks = await Promise.all(list.map(async (b, idx) => {
     const clientObj = clientMap.get(Number(b.client_tg_id));
     const contactUrl = getContactLink(clientObj || { tg_id: b.client_tg_id });
-    const clientName = escapeHtml(clientObj?.name || 'Клиент');
+    const clientName = escapeHtml(clientObj?.name || (en ? 'Client' : 'Клиент'));
     const passHtml = renderPassControlsHtml(clientObj, 'workout', slotTime);
     const anketaHtml = renderClientAnketaHtml(clientObj);
     const historyHtml = await loadClientHistoryHtml(b.client_tg_id, b.id);
@@ -347,20 +367,20 @@ async function openWorkoutModal(slotTime) {
     return `
       <div style="${idx > 0 ? 'margin-top:18px; padding-top:18px; border-top:1px solid var(--border);' : ''}">
         <div style="font-weight:700; margin-bottom:8px;">
-          ${clientName} ${b.is_split ? '<span style="font-size:11px; color:var(--green);">(Сплит)</span>' : ''}
+          ${clientName} ${b.is_split ? `<span style="font-size:11px; color:var(--green);">(${en ? 'Split' : 'Сплит'})</span>` : ''}
         </div>
         ${passHtml}
         ${anketaHtml}
         ${historyHtml}
         <a href="${contactUrl}" target="_blank" class="btn btn-primary" style="margin-bottom:10px;">
-          Написать ${clientName} в Telegram
+          ${en ? `Message ${clientName} in Telegram` : `Написать ${clientName} в Telegram`}
         </a>
-        <label class="field-label">Что делали на тренировке:</label>
-        <textarea id="workout-notes-${b.id}" placeholder="Упражнения, рабочие веса...">${escapeHtml(b.notes || '')}</textarea>
+        <label class="field-label">${en ? 'Workout notes:' : 'Что делали на тренировке:'}</label>
+        <textarea id="workout-notes-${b.id}" placeholder="${en ? 'Exercises, working weights...' : 'Упражнения, рабочие веса...'}">${escapeHtml(b.notes || '')}</textarea>
         <div class="btn-row">
-          <button class="btn btn-sm btn-success" style="flex:1;" onclick="saveWorkoutNotes('${b.id}')">Сохранить заметку</button>
-          <button class="btn btn-sm btn-secondary" onclick="openTrainerRescheduleModal('${b.id}', '${b.date}', '${b.start_time}', ${b.duration}, '${clientName}')">Перенести</button>
-          <button class="btn btn-sm btn-danger" onclick="deleteBookingAsTrainer('${b.id}')">Отменить</button>
+          <button class="btn btn-sm btn-success" style="flex:1;" onclick="saveWorkoutNotes('${b.id}')">${en ? 'Save note' : 'Сохранить заметку'}</button>
+          <button class="btn btn-sm btn-secondary" onclick="openTrainerRescheduleModal('${b.id}', '${b.date}', '${b.start_time}', ${b.duration}, '${clientName}')">${en ? 'Reschedule' : 'Перенести'}</button>
+          <button class="btn btn-sm btn-danger" onclick="deleteBookingAsTrainer('${b.id}')">${en ? 'Cancel' : 'Отменить'}</button>
         </div>
       </div>
     `;
@@ -373,10 +393,10 @@ async function openWorkoutModal(slotTime) {
     if (options) {
       addSecondHtml = `
         <div style="margin-top:18px; padding-top:16px; border-top:1px dashed var(--border);">
-          <div style="font-size:12px; color:var(--green); font-weight:600; margin-bottom:8px;">+ Добавить второго клиента в сплит</div>
+          <div style="font-size:12px; color:var(--green); font-weight:600; margin-bottom:8px;">${en ? '+ Add second client to split' : '+ Добавить второго клиента в сплит'}</div>
           <div style="display:flex; gap:8px;">
             <select id="split-second-select" style="flex:1;">${options}</select>
-            <button class="btn btn-sm btn-success" onclick="createBookingAsTrainer('${slotTime}', true, 'split-second-select')">Добавить</button>
+            <button class="btn btn-sm btn-success" onclick="createBookingAsTrainer('${slotTime}', true, 'split-second-select')">${en ? 'Add' : 'Добавить'}</button>
           </div>
         </div>
       `;
@@ -393,48 +413,51 @@ async function saveWorkoutNotes(bookingId) {
     closeModal();
     await refreshTrainerScreen();
   } catch (err) {
-    alert('Ошибка сохранения: ' + err.message);
+    alert((trLang() === 'en' ? 'Save error: ' : 'Ошибка сохранения: ') + err.message);
   }
 }
 
 function getApprovedClientsOptionsHtml(excludeTgIds = []) {
+  const en = trLang() === 'en';
   const available = allClients.filter(c => c.status === 'approved' && !excludeTgIds.includes(Number(c.tg_id)));
   if (!available.length) return '';
-  return available.map(c => `<option value="${c.tg_id}">${escapeHtml(c.name)} (${Number(c.sessions_left || 0)} зан.)</option>`).join('');
+  return available.map(c => `<option value="${c.tg_id}">${escapeHtml(c.name)} (${Number(c.sessions_left || 0)} ${en ? 'left' : 'зан.'})</option>`).join('');
 }
 
 function openFreeSlotModal(time, blockedForHour) {
   const cfg = getTrainerConfig();
+  const en = trLang() === 'en';
   const clientOptions = getApprovedClientsOptionsHtml();
   const manualBookingHtml = !blockedForHour ? `
     <div style="margin-bottom: 18px; padding-bottom: 18px; border-bottom: 1px solid var(--border);">
-      <div style="font-weight: 700; font-size: 14px; margin-bottom: 8px;">Записать клиента (${cfg.workout_duration} мин)</div>
+      <div style="font-weight: 700; font-size: 14px; margin-bottom: 8px;">${en ? `Book client (${cfg.workout_duration} min)` : `Записать клиента (${cfg.workout_duration} мин)`}</div>
       ${clientOptions ? `
         <select id="manual-client-select" style="margin-bottom: 10px;">
           ${clientOptions}
         </select>
         <div class="btn-row">
-          <button class="btn btn-sm btn-primary" style="flex:1;" onclick="createBookingAsTrainer('${time}', false)">Персональная</button>
-          ${cfg.allow_split ? `<button class="btn btn-sm btn-success" style="flex:1;" onclick="createBookingAsTrainer('${time}', true)">Сплит</button>` : ''}
+          <button class="btn btn-sm btn-primary" style="flex:1;" onclick="createBookingAsTrainer('${time}', false)">${en ? 'Personal' : 'Персональная'}</button>
+          ${cfg.allow_split ? `<button class="btn btn-sm btn-success" style="flex:1;" onclick="createBookingAsTrainer('${time}', true)">${en ? 'Split' : 'Сплит'}</button>` : ''}
         </div>
-      ` : `<div style="font-size:13px; color:var(--muted);">Нет одобренных клиентов для записи</div>`}
+      ` : `<div style="font-size:13px; color:var(--muted);">${en ? 'No approved clients to book' : 'Нет одобренных клиентов для записи'}</div>`}
     </div>
   ` : '';
 
-  openModal(`Слот с ${time}`, `
+  openModal(en ? `Slot from ${time}` : `Слот с ${time}`, `
     ${manualBookingHtml}
-    <div style="font-weight: 700; font-size: 14px; margin-bottom: 8px;">Закрыть как личное время</div>
-    <input type="text" id="personal-note-input" placeholder="Например: Обед / Своя тренировка" />
+    <div style="font-weight: 700; font-size: 14px; margin-bottom: 8px;">${en ? 'Block as personal time' : 'Закрыть как личное время'}</div>
+    <input type="text" id="personal-note-input" placeholder="${en ? 'e.g. Lunch / Own workout' : 'Например: Обед / Своя тренировка'}" />
     <div class="btn-row" style="margin-top:10px;">
-      <button class="btn btn-amber" onclick="blockPersonalTime('${time}', ${cfg.step_min})">Закрыть ${cfg.step_min} мин</button>
-      ${!blockedForHour ? `<button class="btn btn-amber" onclick="blockPersonalTime('${time}', ${cfg.workout_duration})">Закрыть ${cfg.workout_duration} мин</button>` : ''}
+      <button class="btn btn-amber" onclick="blockPersonalTime('${time}', ${cfg.step_min})">${en ? `Block ${cfg.step_min} min` : `Закрыть ${cfg.step_min} мин`}</button>
+      ${!blockedForHour ? `<button class="btn btn-amber" onclick="blockPersonalTime('${time}', ${cfg.workout_duration})">${en ? `Block ${cfg.workout_duration} min` : `Закрыть ${cfg.workout_duration} мин`}</button>` : ''}
     </div>
   `);
 }
 
 async function createBookingAsTrainer(time, isSplit, selectId = 'manual-client-select') {
+  const en = trLang() === 'en';
   const sel = document.getElementById(selectId);
-  if (!sel || !sel.value) return alert('Выберите клиента');
+  if (!sel || !sel.value) return alert(en ? 'Select a client' : 'Выберите клиента');
   const clientTgId = Number(sel.value);
 
   try {
@@ -448,7 +471,9 @@ async function createBookingAsTrainer(time, isSplit, selectId = 'manual-client-s
     await refreshTrainerScreen();
   } catch (err) {
     closeModal();
-    alert(err.message === 'SLOT_TAKEN' ? 'Это время уже занято.' : 'Ошибка записи: ' + err.message);
+    alert(err.message === 'SLOT_TAKEN'
+      ? (en ? 'This slot is already taken.' : 'Это время уже занято.')
+      : ((en ? 'Booking error: ' : 'Ошибка записи: ') + err.message));
     await refreshTrainerScreen();
   }
 }
@@ -462,32 +487,34 @@ async function blockPersonalTime(time, duration) {
     closeModal();
     await refreshTrainerScreen();
   } catch (err) {
-    alert('Ошибка: ' + err.message);
+    alert((trLang() === 'en' ? 'Error: ' : 'Ошибка: ') + err.message);
   }
 }
 
 function openCloseFullDayModal() {
-  openModal(`Закрыть день (${formatDateRu(selectedDate)})`, `
+  const en = trLang() === 'en';
+  openModal(en ? `Close day (${formatDateRu(selectedDate)})` : `Закрыть день (${formatDateRu(selectedDate)})`, `
     <p style="color:var(--muted); font-size:13px; margin-bottom:12px;">
-      Все свободные окна на эту дату будут закрыты как личное время. Уже записанные клиенты останутся в расписании.
+      ${en ? 'All open slots on this date will be blocked as personal time. Existing client bookings stay untouched.' : 'Все свободные окна на эту дату будут закрыты как личное время. Уже записанные клиенты останутся в расписании.'}
     </p>
-    <label class="field-label">Причина / комментарий (необязательно):</label>
-    <input type="text" id="full-day-note-input" placeholder="Например: Выходной / Соревнования" />
+    <label class="field-label">${en ? 'Reason / note (optional):' : 'Причина / комментарий (необязательно):'}</label>
+    <input type="text" id="full-day-note-input" placeholder="${en ? 'e.g. Day off / Competition' : 'Например: Выходной / Соревнования'}" />
     <div class="btn-row" style="margin-top:14px;">
-      <button class="btn btn-amber" onclick="closeFullDay()">Подтвердить и закрыть день</button>
+      <button class="btn btn-amber" onclick="closeFullDay()">${en ? 'Confirm and close day' : 'Подтвердить и закрыть день'}</button>
     </div>
   `);
 }
 
 async function closeFullDay() {
   const cfg = getTrainerConfig();
+  const en = trLang() === 'en';
   const notes = document.getElementById('full-day-note-input').value.trim();
   const allSlots = generateAllSlots();
   const freeSlots = allSlots.filter(slotTime => !isSlotOverlapping(slotTime, cfg.step_min, dayBookings));
 
   if (!freeSlots.length) {
     closeModal();
-    return alert('На этот день уже нет свободного времени.');
+    return alert(en ? 'No free slots left on this day.' : 'На этот день уже нет свободного времени.');
   }
 
   const blocks = [];
@@ -503,7 +530,7 @@ async function closeFullDay() {
         start_time: slot,
         endMin: slotMin + cfg.step_min,
         duration: cfg.step_min,
-        notes: notes || 'Выходной'
+        notes: notes || (en ? 'Day off' : 'Выходной')
       });
     }
   }
@@ -513,16 +540,17 @@ async function closeFullDay() {
     closeModal();
     await refreshTrainerScreen();
   } catch (err) {
-    alert('Ошибка: ' + err.message);
+    alert((en ? 'Error: ' : 'Ошибка: ') + err.message);
   }
 }
 
 function openPersonalModal(bookingId) {
   const b = dayBookings.find(x => String(x.id) === String(bookingId));
   if (!b) return;
-  openModal(`Личное время (${b.start_time})`, `
-    <p style="color:var(--muted); margin-bottom:14px;">${escapeHtml(b.notes || 'Без комментария')}</p>
-    <button class="btn btn-danger" onclick="deleteBookingAsTrainer('${b.id}')">Освободить время</button>
+  const en = trLang() === 'en';
+  openModal(en ? `Personal time (${b.start_time})` : `Личное время (${b.start_time})`, `
+    <p style="color:var(--muted); margin-bottom:14px;">${escapeHtml(b.notes || (en ? 'No note' : 'Без комментария'))}</p>
+    <button class="btn btn-danger" onclick="deleteBookingAsTrainer('${b.id}')">${en ? 'Free up slot' : 'Освободить время'}</button>
   `);
 }
 
@@ -540,13 +568,14 @@ async function deleteBookingAsTrainer(id) {
       await loadAllUpcomingBookings();
     }
   } catch (err) {
-    alert('Ошибка удаления: ' + err.message);
+    alert((trLang() === 'en' ? 'Delete error: ' : 'Ошибка удаления: ') + err.message);
   } finally {
     deletingBookingId = null;
   }
 }
 
 function renderClients() {
+  const en = trLang() === 'en';
   const pending = allClients.filter(c => c.status === 'pending');
   const approved = allClients.filter(c => c.status === 'approved');
 
@@ -561,54 +590,55 @@ function renderClients() {
           <div style="font-size:12px; color:var(--muted); margin-bottom:8px;">${c.username ? '@' + escapeHtml(c.username) : 'ID: ' + c.tg_id}</div>
           ${renderClientAnketaHtml(c)}
           <div class="btn-row">
-            <button class="btn btn-sm btn-success" style="flex:1;" onclick="setClientStatus(${c.tg_id}, 'approved')">Одобрить</button>
-            <button class="btn btn-sm btn-danger" style="flex:1;" onclick="setClientStatus(${c.tg_id}, 'deleted')">Отклонить</button>
+            <button class="btn btn-sm btn-success" style="flex:1;" onclick="setClientStatus(${c.tg_id}, 'approved')">${en ? 'Approve' : 'Одобрить'}</button>
+            <button class="btn btn-sm btn-danger" style="flex:1;" onclick="setClientStatus(${c.tg_id}, 'deleted')">${en ? 'Decline' : 'Отклонить'}</button>
           </div>
         </div>`).join('')
-    : `<div style="color:var(--muted); font-size:13px; margin-bottom:12px;">Новых заявок нет</div>`;
+    : `<div style="color:var(--muted); font-size:13px; margin-bottom:12px;">${en ? 'No pending requests' : 'Новых заявок нет'}</div>`;
 
   document.getElementById('approved-clients-list').innerHTML = approved.length
     ? approved.map(c => `
         <div class="card" style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
           <div>
             <div style="font-weight:600;">${escapeHtml(c.name)}</div>
-            <div style="font-size:12px; color:var(--muted);">${c.username ? '@' + escapeHtml(c.username) : 'Без username'}</div>
+            <div style="font-size:12px; color:var(--muted);">${c.username ? '@' + escapeHtml(c.username) : (en ? 'No username' : 'Без username')}</div>
             ${getPassBadgeHtml(c.sessions_left)}
           </div>
           <div style="display:flex; gap:6px;">
-            <button class="btn btn-sm btn-secondary" onclick="openEditAnketaModal(${c.tg_id})">Карточка</button>
-            <a href="${getContactLink(c)}" target="_blank" class="btn btn-sm btn-secondary">Чат</a>
+            <button class="btn btn-sm btn-secondary" onclick="openEditAnketaModal(${c.tg_id})">${en ? 'Profile' : 'Карточка'}</button>
+            <a href="${getContactLink(c)}" target="_blank" class="btn btn-sm btn-secondary">${en ? 'Chat' : 'Чат'}</a>
             <button class="btn btn-sm btn-danger" onclick="deleteClient(${c.tg_id}, '${escapeHtml(c.name)}')">✕</button>
           </div>
         </div>`).join('')
-    : `<div style="color:var(--muted); font-size:13px;">Одобренных клиентов пока нет</div>`;
+    : `<div style="color:var(--muted); font-size:13px;">${en ? 'No approved clients yet' : 'Одобренных клиентов пока нет'}</div>`;
 }
 
 async function openEditAnketaModal(tgId) {
   const c = allClients.find(x => Number(x.tg_id) === Number(tgId));
   if (!c) return;
+  const en = trLang() === 'en';
 
-  openModal(`Карточка: ${escapeHtml(c.name)}`, `<div style="color:var(--muted); font-size:13px;">Загрузка...</div>`);
+  openModal(en ? `Profile: ${escapeHtml(c.name)}` : `Карточка: ${escapeHtml(c.name)}`, `<div style="color:var(--muted); font-size:13px;">${en ? 'Loading...' : 'Загрузка...'}</div>`);
   const historyHtml = await loadClientHistoryHtml(c.tg_id);
   const passHtml = renderPassControlsHtml(c, 'anketa');
 
   document.getElementById('modal-body').innerHTML = `
     ${passHtml}
     ${historyHtml}
-    <label class="field-label">Цели:</label>
+    <label class="field-label">${en ? 'Goals:' : 'Цели:'}</label>
     <input type="text" id="edit-goals" value="${escapeHtml(c.goals || '')}" style="margin-bottom:10px;" />
 
-    <label class="field-label">Особенности здоровья:</label>
+    <label class="field-label">${en ? 'Health conditions:' : 'Особенности здоровья:'}</label>
     <input type="text" id="edit-contra" value="${escapeHtml(c.contraindications || '')}" style="margin-bottom:10px;" />
 
-    <label class="field-label">Травмы:</label>
+    <label class="field-label">${en ? 'Injuries:' : 'Травмы:'}</label>
     <input type="text" id="edit-injuries" value="${escapeHtml(c.injuries || '')}" style="margin-bottom:10px;" />
 
-    <label class="field-label">Спортивный опыт:</label>
+    <label class="field-label">${en ? 'Sports experience:' : 'Спортивный опыт:'}</label>
     <textarea id="edit-experience" style="min-height:75px;">${escapeHtml(c.experience || '')}</textarea>
 
     <div class="btn-row" style="margin-top:12px;">
-      <button class="btn btn-success" onclick="saveClientAnketa(${c.tg_id})">Сохранить анкету</button>
+      <button class="btn btn-success" onclick="saveClientAnketa(${c.tg_id})">${en ? 'Save profile' : 'Сохранить анкету'}</button>
     </div>
   `;
 }
@@ -625,7 +655,7 @@ async function saveClientAnketa(tgId) {
     closeModal();
     await refreshTrainerScreen();
   } catch (err) {
-    alert('Ошибка сохранения: ' + err.message);
+    alert((trLang() === 'en' ? 'Save error: ' : 'Ошибка сохранения: ') + err.message);
   }
 }
 
@@ -634,12 +664,13 @@ async function setClientStatus(tgId, status) {
     await api('set_client_status', { client_tg_id: tgId, status });
     await refreshTrainerScreen();
   } catch (err) {
-    alert('Ошибка: ' + err.message);
+    alert((trLang() === 'en' ? 'Error: ' : 'Ошибка: ') + err.message);
   }
 }
 
 async function deleteClient(tgId, name) {
-  if (!confirm(`Удалить клиента ${name} и закрыть ему доступ?`)) return;
+  const en = trLang() === 'en';
+  if (!confirm(en ? `Remove client ${name} and revoke access?` : `Удалить клиента ${name} и закрыть ему доступ?`)) return;
   await setClientStatus(tgId, 'deleted');
 }
 
@@ -649,19 +680,21 @@ async function openTrainerRescheduleModal(bookingId, oldDate, oldTime, duration,
   trainerRescheduleTarget = { bookingId, oldDate, oldTime, duration: Number(duration || 60), clientName };
   const dates = getDatesWindow();
   const initialDate = dates.some(d => d.iso === oldDate) ? oldDate : dates[0].iso;
+  const en = trLang() === 'en';
+  const dowArr = trDow();
 
-  openModal(`Перенос: ${clientName}`, `
+  openModal(en ? `Reschedule: ${clientName}` : `Перенос: ${clientName}`, `
     <p style="color:var(--muted); font-size:13px; margin-bottom:12px;">
-      Текущее время: <b>${formatDateRu(oldDate)} в ${oldTime}</b>. Выберите новую дату и свободный слот:
+      ${en ? `Current slot: <b>${formatDateRu(oldDate)} at ${oldTime}</b>. Pick a new date and free slot:` : `Текущее время: <b>${formatDateRu(oldDate)} в ${oldTime}</b>. Выберите новую дату и свободный слот:`}
     </p>
     <div class="field-group">
-      <label class="field-label">Новая дата</label>
+      <label class="field-label">${en ? 'New date' : 'Новая дата'}</label>
       <select id="tr-resched-date" onchange="loadTrainerRescheduleSlots()">
-        ${dates.map(d => `<option value="${d.iso}" ${d.iso === initialDate ? 'selected' : ''}>${formatDateRu(d.iso)} (${['Вс','Пн','Вт','Ср','Чт','Пт','Сб'][d.date.getDay()]})</option>`).join('')}
+        ${dates.map(d => `<option value="${d.iso}" ${d.iso === initialDate ? 'selected' : ''}>${formatDateRu(d.iso)} (${dowArr[d.date.getDay()]})</option>`).join('')}
       </select>
     </div>
     <div class="field-group">
-      <label class="field-label">Свободное время</label>
+      <label class="field-label">${en ? 'Available time' : 'Свободное время'}</label>
       <div id="tr-resched-slots" class="slots-grid"></div>
     </div>
   `);
@@ -673,7 +706,8 @@ async function loadTrainerRescheduleSlots() {
   if (!trainerRescheduleTarget) return;
   const targetDate = document.getElementById('tr-resched-date').value;
   const container = document.getElementById('tr-resched-slots');
-  container.innerHTML = `<div style="grid-column:1/-1; color:var(--muted); font-size:13px;">Загрузка слотов...</div>`;
+  const en = trLang() === 'en';
+  container.innerHTML = `<div style="grid-column:1/-1; color:var(--muted); font-size:13px;">${en ? 'Loading slots...' : 'Загрузка слотов...'}</div>`;
 
   try {
     const res = await api('get_trainer_data', {
@@ -689,7 +723,7 @@ async function loadTrainerRescheduleSlots() {
     });
 
     if (!freeSlots.length) {
-      container.innerHTML = `<div style="grid-column:1/-1; color:var(--muted); font-size:13px;">На эту дату свободных окон нет</div>`;
+      container.innerHTML = `<div style="grid-column:1/-1; color:var(--muted); font-size:13px;">${en ? 'No free slots on this date' : 'На эту дату свободных окон нет'}</div>`;
       return;
     }
 
@@ -697,12 +731,13 @@ async function loadTrainerRescheduleSlots() {
       <button type="button" class="slot-btn" onclick="submitTrainerReschedule('${targetDate}', '${time}')">${time}</button>
     `).join('');
   } catch (err) {
-    container.innerHTML = `<div style="grid-column:1/-1; color:var(--red); font-size:13px;">Ошибка: ${escapeHtml(err.message)}</div>`;
+    container.innerHTML = `<div style="grid-column:1/-1; color:var(--red); font-size:13px;">${en ? 'Error: ' : 'Ошибка: '}${escapeHtml(err.message)}</div>`;
   }
 }
 
 async function submitTrainerReschedule(newDate, newTime) {
   if (!trainerRescheduleTarget) return;
+  const en = trLang() === 'en';
   try {
     await api('trainer_reschedule', {
       booking_id: trainerRescheduleTarget.bookingId,
@@ -717,7 +752,9 @@ async function submitTrainerReschedule(newDate, newTime) {
       await loadAllUpcomingBookings();
     }
   } catch (err) {
-    alert(err.message === 'SLOT_TAKEN' ? 'Это время только что заняли.' : 'Ошибка переноса: ' + err.message);
+    alert(err.message === 'SLOT_TAKEN'
+      ? (en ? 'This slot was just taken.' : 'Это время только что заняли.')
+      : ((en ? 'Reschedule error: ' : 'Ошибка переноса: ') + err.message));
     await loadTrainerRescheduleSlots();
   }
 }
@@ -748,8 +785,9 @@ async function loadTrainerReport() {
   const summaryEl = document.getElementById('report-summary');
   const byClientEl = document.getElementById('report-by-client');
   if (!summaryEl || !byClientEl) return;
+  const en = trLang() === 'en';
 
-  summaryEl.innerHTML = `<div style="color:var(--muted); font-size:13px;">Считаем отчёт...</div>`;
+  summaryEl.innerHTML = `<div style="color:var(--muted); font-size:13px;">${en ? 'Calculating report...' : 'Считаем отчёт...'}</div>`;
   byClientEl.innerHTML = '';
 
   try {
@@ -763,27 +801,27 @@ async function loadTrainerReport() {
     const s = res.summary || { total: 0, personal: 0, split: 0, split_slots: 0 };
     summaryEl.innerHTML = `
       <div style="font-size:12px; color:var(--muted); margin-bottom:10px;">
-        Период: <b>${formatDateRu(range.dateFrom)} — ${formatDateRu(range.dateTo)}</b>
+        ${en ? 'Period' : 'Период'}: <b>${formatDateRu(range.dateFrom)} — ${formatDateRu(range.dateTo)}</b>
       </div>
       <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:8px; text-align:center;">
         <div style="background:var(--bg); border:1px solid var(--border); border-radius:10px; padding:10px 6px;">
           <div style="font-size:20px; font-weight:700; color:var(--accent);">${s.total}</div>
-          <div style="font-size:11px; color:var(--muted); margin-top:2px;">Всего</div>
+          <div style="font-size:11px; color:var(--muted); margin-top:2px;">${en ? 'Total' : 'Всего'}</div>
         </div>
         <div style="background:var(--bg); border:1px solid var(--border); border-radius:10px; padding:10px 6px;">
           <div style="font-size:20px; font-weight:700; color:var(--text);">${s.personal}</div>
-          <div style="font-size:11px; color:var(--muted); margin-top:2px;">Персональных</div>
+          <div style="font-size:11px; color:var(--muted); margin-top:2px;">${en ? 'Personal' : 'Персональных'}</div>
         </div>
         <div style="background:var(--bg); border:1px solid var(--border); border-radius:10px; padding:10px 6px;">
           <div style="font-size:20px; font-weight:700; color:var(--green);">${s.split}</div>
-          <div style="font-size:11px; color:var(--muted); margin-top:2px;">Сплит-записей</div>
+          <div style="font-size:11px; color:var(--muted); margin-top:2px;">${en ? 'Split entries' : 'Сплит-записей'}</div>
         </div>
       </div>
     `;
 
     const list = res.byClient || [];
     if (!list.length) {
-      byClientEl.innerHTML = `<div style="color:var(--muted); font-size:13px; text-align:center; padding:16px 0;">За выбранный период проведённых тренировок нет</div>`;
+      byClientEl.innerHTML = `<div style="color:var(--muted); font-size:13px; text-align:center; padding:16px 0;">${en ? 'No completed workouts in this period' : 'За выбранный период проведённых тренировок нет'}</div>`;
       return;
     }
 
@@ -792,19 +830,21 @@ async function loadTrainerReport() {
         <div>
           <div style="font-weight:600; font-size:14px;">${escapeHtml(item.name)}</div>
           <div style="font-size:12px; color:var(--muted); margin-top:2px;">
-            Персональных: ${item.personal} • Сплит: ${item.split}
+            ${en ? `Personal: ${item.personal} • Split: ${item.split}` : `Персональных: ${item.personal} • Сплит: ${item.split}`}
           </div>
         </div>
-        <div style="font-size:16px; font-weight:700; color:var(--accent);">${item.total} зан.</div>
+        <div style="font-size:16px; font-weight:700; color:var(--accent);">${item.total} ${en ? 'sess.' : 'зан.'}</div>
       </div>
     `).join('');
   } catch (err) {
-    summaryEl.innerHTML = `<div style="color:var(--red); font-size:13px;">Ошибка отчёта: ${escapeHtml(err.message)}</div>`;
+    summaryEl.innerHTML = `<div style="color:var(--red); font-size:13px;">${en ? 'Report error: ' : 'Ошибка отчёта: '}${escapeHtml(err.message)}</div>`;
   }
 }
 
 let selectedGroupDays = [1, 3, 5];
 const DAY_LABELS_RU = { 0: 'Вс', 1: 'Пн', 2: 'Вт', 3: 'Ср', 4: 'Чт', 5: 'Пт', 6: 'Сб' };
+const DAY_LABELS_EN = { 0: 'Sun', 1: 'Mon', 2: 'Tue', 3: 'Wed', 4: 'Thu', 5: 'Fri', 6: 'Sat' };
+const getDayLabels = () => (trLang() === 'en' ? DAY_LABELS_EN : DAY_LABELS_RU);
 
 function renderGroupDaysButtons() {
   document.querySelectorAll('.group-day-btn').forEach(btn => {
@@ -827,8 +867,9 @@ function toggleGroupDay(dayNum) {
 }
 
 function resetGroupSessionForm() {
+  const en = trLang() === 'en';
   document.getElementById('group-edit-id').value = '';
-  document.getElementById('group-form-title').textContent = 'Новая групповая тренировка';
+  document.getElementById('group-form-title').textContent = en ? 'New group workout' : 'Новая групповая тренировка';
   document.getElementById('group-title').value = '';
   selectedGroupDays = [1, 3, 5];
   renderGroupDaysButtons();
@@ -839,8 +880,9 @@ function resetGroupSessionForm() {
 }
 
 function editGroupSessionForm(sessionObj) {
+  const en = trLang() === 'en';
   document.getElementById('group-edit-id').value = sessionObj.id;
-  document.getElementById('group-form-title').textContent = 'Редактировать группу';
+  document.getElementById('group-form-title').textContent = en ? 'Edit group' : 'Редактировать группу';
   document.getElementById('group-title').value = sessionObj.title || '';
   selectedGroupDays = Array.isArray(sessionObj.days_of_week) ? sessionObj.days_of_week.map(Number) : [1, 3, 5];
   renderGroupDaysButtons();
@@ -852,11 +894,12 @@ function editGroupSessionForm(sessionObj) {
 }
 
 async function saveGroupSessionForm() {
+  const en = trLang() === 'en';
   if (!selectedGroupDays.length) {
-    return alert('Выберите хотя бы один день недели');
+    return alert(en ? 'Select at least one day of the week' : 'Выберите хотя бы один день недели');
   }
   const id = document.getElementById('group-edit-id').value.trim() || null;
-  const title = document.getElementById('group-title').value.trim() || 'Групповая тренировка';
+  const title = document.getElementById('group-title').value.trim() || (en ? 'Group workout' : 'Групповая тренировка');
   const start_time = document.getElementById('group-start-time').value || '18:00';
   const duration = Number(document.getElementById('group-duration').value) || 60;
   const max_participants = Math.min(50, Math.max(2, Number(document.getElementById('group-max-participants').value) || 8));
@@ -875,27 +918,29 @@ async function saveGroupSessionForm() {
     resetGroupSessionForm();
     await loadTrainerGroupsTab();
   } catch (err) {
-    alert('Ошибка сохранения группы: ' + err.message);
+    alert((en ? 'Failed to save group: ' : 'Ошибка сохранения группы: ') + err.message);
   }
 }
 
 async function deleteGroupSessionById(id) {
-  if (!confirm('Удалить эту групповую тренировку и её расписание?')) return;
+  const en = trLang() === 'en';
+  if (!confirm(en ? 'Delete this group workout and its schedule?' : 'Удалить эту групповую тренировку и её расписание?')) return;
   try {
     await api('delete_group_session', { id });
     await loadTrainerGroupsTab();
   } catch (err) {
-    alert('Ошибка удаления: ' + err.message);
+    alert((en ? 'Delete error: ' : 'Ошибка удаления: ') + err.message);
   }
 }
 
 async function removeTrainerGroupBooking(bookingId) {
-  if (!confirm('Снять клиента с этой групповой тренировки?')) return;
+  const en = trLang() === 'en';
+  if (!confirm(en ? 'Remove this client from the group workout?' : 'Снять клиента с этой групповой тренировки?')) return;
   try {
     await api('remove_group_booking', { booking_id: bookingId });
     await loadTrainerGroupsTab();
   } catch (err) {
-    alert('Ошибка: ' + err.message);
+    alert((en ? 'Error: ' : 'Ошибка: ') + err.message);
   }
 }
 
@@ -904,8 +949,10 @@ async function loadTrainerGroupsTab() {
   const listEl = document.getElementById('trainer-groups-list');
   const occEl = document.getElementById('trainer-group-occurrences');
   if (!listEl || !occEl) return;
+  const en = trLang() === 'en';
+  const dayLabels = getDayLabels();
 
-  listEl.innerHTML = `<div style="color:var(--muted); font-size:13px;">Загрузка групп...</div>`;
+  listEl.innerHTML = `<div style="color:var(--muted); font-size:13px;">${en ? 'Loading groups...' : 'Загрузка групп...'}</div>`;
   occEl.innerHTML = '';
 
   const todayIso = formatDateLocal(new Date());
@@ -917,31 +964,31 @@ async function loadTrainerGroupsTab() {
     const res = await api('get_group_sessions', { today: todayIso, end_date: endIso });
     const sessions = res.sessions || [];
     const bookings = res.bookings || [];
-    const clientMap = new Map((res.clients || []).map(c => [Number(c.tg_id), c.name || 'Клиент']));
+    const clientMap = new Map((res.clients || []).map(c => [Number(c.tg_id), c.name || (en ? 'Client' : 'Клиент')]));
 
     if (!sessions.length) {
-      listEl.innerHTML = `<div style="color:var(--muted); font-size:13px; margin-bottom:12px;">Группы пока не настроены. Создайте первую выше.</div>`;
+      listEl.innerHTML = `<div style="color:var(--muted); font-size:13px; margin-bottom:12px;">${en ? 'No groups configured yet. Create one above.' : 'Группы пока не настроены. Создайте первую выше.'}</div>`;
     } else {
       const encodedMap = new Map(sessions.map(s => [s.id, encodeURIComponent(JSON.stringify(s))]));
       listEl.innerHTML = sessions.map(s => {
-        const daysStr = (s.days_of_week || []).map(d => DAY_LABELS_RU[Number(d)] || d).join(', ');
+        const daysStr = (s.days_of_week || []).map(d => dayLabels[Number(d)] || d).join(', ');
         const statusBadge = s.is_active
-          ? `<span style="color:var(--green); font-size:11px; font-weight:700;">● Активна</span>`
-          : `<span style="color:var(--amber); font-size:11px; font-weight:700;">⏸ На паузе</span>`;
+          ? `<span style="color:var(--green); font-size:11px; font-weight:700;">● ${en ? 'Active' : 'Активна'}</span>`
+          : `<span style="color:var(--amber); font-size:11px; font-weight:700;">⏸ ${en ? 'Paused' : 'На паузе'}</span>`;
         return `
           <div class="card">
             <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
               <div>
                 <div style="font-weight:700; font-size:14px;">${escapeHtml(s.title)}</div>
                 <div style="font-size:12px; color:var(--muted); margin-top:3px;">
-                  ${escapeHtml(daysStr)} • ${escapeHtml(s.start_time)} (${s.duration} мин) • до ${s.max_participants} чел.
+                  ${escapeHtml(daysStr)} • ${escapeHtml(s.start_time)} (${s.duration} ${en ? 'min' : 'мин'}) • ${en ? `up to ${s.max_participants}` : `до ${s.max_participants} чел.`}
                 </div>
               </div>
               ${statusBadge}
             </div>
             <div class="btn-row" style="margin-top:10px;">
-              <button type="button" class="btn btn-sm btn-secondary" style="flex:1;" onclick='editGroupSessionForm(JSON.parse(decodeURIComponent("${encodedMap.get(s.id)}")))'>Изменить</button>
-              <button type="button" class="btn btn-sm btn-danger" onclick="deleteGroupSessionById('${s.id}')">Удалить</button>
+              <button type="button" class="btn btn-sm btn-secondary" style="flex:1;" onclick='editGroupSessionForm(JSON.parse(decodeURIComponent("${encodedMap.get(s.id)}")))'>${en ? 'Edit' : 'Изменить'}</button>
+              <button type="button" class="btn btn-sm btn-danger" onclick="deleteGroupSessionById('${s.id}')">${en ? 'Delete' : 'Удалить'}</button>
             </div>
           </div>
         `;
@@ -965,7 +1012,7 @@ async function loadTrainerGroupsTab() {
     }
 
     if (!occurrences.length) {
-      occEl.innerHTML = `<div style="color:var(--muted); font-size:13px; text-align:center; padding:12px 0;">На ближайшие 2 недели активных групповых дат нет</div>`;
+      occEl.innerHTML = `<div style="color:var(--muted); font-size:13px; text-align:center; padding:12px 0;">${en ? 'No active group dates in the next 2 weeks' : 'На ближайшие 2 недели активных групповых дат нет'}</div>`;
       return;
     }
 
@@ -974,15 +1021,15 @@ async function loadTrainerGroupsTab() {
         ? members.map(m => `
             <div style="display:flex; justify-content:space-between; align-items:center; padding:5px 0; border-top:1px solid rgba(255,255,255,0.06); font-size:12px;">
               <span>• ${escapeHtml(clientMap.get(Number(m.client_tg_id)) || ('ID ' + m.client_tg_id))}</span>
-              <button type="button" class="btn btn-sm btn-danger" style="padding:3px 8px; font-size:11px;" onclick="removeTrainerGroupBooking('${m.id}')">Снять</button>
+              <button type="button" class="btn btn-sm btn-danger" style="padding:3px 8px; font-size:11px;" onclick="removeTrainerGroupBooking('${m.id}')">${en ? 'Remove' : 'Снять'}</button>
             </div>
           `).join('')
-        : `<div style="font-size:12px; color:var(--muted); margin-top:6px;">Пока никто не записался</div>`;
+        : `<div style="font-size:12px; color:var(--muted); margin-top:6px;">${en ? 'No bookings yet' : 'Пока никто не записался'}</div>`;
 
       return `
         <div class="card">
           <div style="display:flex; justify-content:space-between; align-items:center;">
-            <div style="font-weight:700; font-size:14px;">${formatDateRu(iso)} (${DAY_LABELS_RU[dow]}) · ${escapeHtml(gs.start_time)}</div>
+            <div style="font-weight:700; font-size:14px;">${formatDateRu(iso)} (${dayLabels[dow]}) · ${escapeHtml(gs.start_time)}</div>
             <span style="font-size:12px; font-weight:700; color:var(--accent);">${members.length} / ${gs.max_participants}</span>
           </div>
           <div style="font-size:12px; color:var(--muted); margin-top:2px;">${escapeHtml(gs.title)}</div>
@@ -991,6 +1038,6 @@ async function loadTrainerGroupsTab() {
       `;
     }).join('');
   } catch (err) {
-    listEl.innerHTML = `<div style="color:var(--red); font-size:13px;">Ошибка загрузки: ${escapeHtml(err.message)}</div>`;
+    listEl.innerHTML = `<div style="color:var(--red); font-size:13px;">${en ? 'Load error: ' : 'Ошибка загрузки: '}${escapeHtml(err.message)}</div>`;
   }
 }
