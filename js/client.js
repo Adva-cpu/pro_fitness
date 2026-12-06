@@ -105,6 +105,10 @@ async function refreshClientScreen() {
   renderDatesHtml('client-dates', dates, res.rangeBookings || [], refreshClientScreen);
   renderClientUpcoming(res.upcoming || []);
   renderClientSlots();
+  renderDatesHtml('client-dates', dates, res.rangeBookings || [], refreshClientScreen);
+  renderClientUpcoming(res.upcoming || []);
+  renderClientSlots();
+  await renderClientGroupsSection();
 }
 
 function canBookSlot(dateStr, timeStr) {
@@ -396,5 +400,83 @@ async function submitClientReschedule(newDate, newTime) {
       alert('Ошибка переноса: ' + err.message);
     }
     await loadClientRescheduleSlots();
+  }
+}
+async function renderClientGroupsSection() {
+  const sectionEl = document.getElementById('client-groups-section');
+  const listEl = document.getElementById('client-groups-list');
+  if (!sectionEl || !listEl || !activeTrainer) return;
+
+  try {
+    const res = await api('get_client_groups', {
+      trainer_tg_id: activeTrainer.tg_id,
+      today: selectedDate,
+      end_date: selectedDate
+    });
+
+    const dayGroups = res.occurrences || [];
+    if (!dayGroups.length) {
+      sectionEl.classList.add('hidden');
+      listEl.innerHTML = '';
+      return;
+    }
+
+    sectionEl.classList.remove('hidden');
+    listEl.innerHTML = dayGroups.map(g => {
+      const statusText = g.is_joined
+        ? `<span style="color:var(--green); font-size:12px; font-weight:700;">✓ ${t('groupJoinedBadge')}</span>`
+        : (g.spots_left <= 0
+          ? `<span style="color:var(--red); font-size:12px; font-weight:700;">${t('groupFullBadge')}</span>`
+          : `<span style="color:var(--muted); font-size:12px;">${t('groupSpotsLeft')(g.spots_left, g.max_participants)}</span>`);
+
+      const actionBtn = g.is_joined
+        ? `<button type="button" class="btn btn-sm btn-danger" style="margin-top:10px;" onclick="leaveClientGroup('${g.my_booking_id}', '${escapeHtml(g.title)}', '${g.session_date}')">${t('groupLeaveBtn')}</button>`
+        : (g.spots_left > 0
+          ? `<button type="button" class="btn btn-sm btn-success" style="margin-top:10px;" onclick="joinClientGroup('${g.group_session_id}', '${g.session_date}')">${t('groupJoinBtn')}</button>`
+          : '');
+
+      return `
+        <div class="card" style="border-left:4px solid var(--green);">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            <div style="font-weight:700; font-size:14px;">${escapeHtml(g.title)} · ${escapeHtml(g.start_time)}</div>
+            ${statusText}
+          </div>
+          <div style="font-size:12px; color:var(--muted); margin-top:2px;">
+            ${formatDateRu(g.session_date)} • ${g.duration} ${t('minShort')}
+          </div>
+          ${actionBtn}
+        </div>
+      `;
+    }).join('');
+  } catch {
+    sectionEl.classList.add('hidden');
+  }
+}
+
+async function joinClientGroup(groupSessionId, sessionDate) {
+  try {
+    await api('client_book_group', {
+      trainer_tg_id: activeTrainer.tg_id,
+      group_session_id: groupSessionId,
+      session_date: sessionDate
+    });
+    await refreshClientScreen();
+  } catch (err) {
+    alert('Ошибка записи в группу: ' + err.message);
+    await refreshClientScreen();
+  }
+}
+
+async function leaveClientGroup(bookingId, title, sessionDate) {
+  if (!confirm(t('groupConfirmLeave')(title, formatDateRu(sessionDate)))) return;
+  try {
+    await api('client_cancel_group', {
+      trainer_tg_id: activeTrainer.tg_id,
+      booking_id: bookingId
+    });
+    await refreshClientScreen();
+  } catch (err) {
+    alert('Ошибка отмены: ' + err.message);
+    await refreshClientScreen();
   }
 }
