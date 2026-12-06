@@ -341,8 +341,8 @@
   </div>
 
   <div id="view-auth-error" class="center-screen hidden">
-    <h2>Откройте в Telegram</h2>
-    <p>Для защиты ваших данных приложение работает только при запуске через бота @Profitness_bot.</p>
+    <h2 id="auth-error-title">Откройте в Telegram</h2>
+    <p id="auth-error-desc">Для защиты ваших данных приложение работает только при запуске через бота @Profitness_bot.</p>
   </div>
 
   <div id="view-onboarding" class="hidden" style="padding: 20px 0;">
@@ -447,17 +447,21 @@
 
     <div class="section-title" id="client-free-slots-title">Свободное время</div>
     <div class="slots-grid" id="client-slots"></div>
-  </div>
-  <div id="client-groups-section" class="hidden">
+
+    <div id="client-groups-section" class="hidden">
       <div class="section-title" id="client-groups-title">Групповые тренировки</div>
       <div id="client-groups-list"></div>
     </div>
+  </div>
 
   <!-- ИНТЕРФЕЙС ТРЕНЕРА -->
   <div id="view-trainer" class="hidden">
     <div class="header">
-      <h1>Кабинет тренера</h1>
-      <span class="role-badge" id="trainer-header-badge">Тренер</span>
+      <h1 id="trainer-header-title">Кабинет тренера</h1>
+      <div class="header-actions">
+        <button type="button" class="btn btn-sm btn-secondary lang-toggle-btn" onclick="toggleLang()">EN</button>
+        <span class="role-badge" id="trainer-header-badge">Тренер</span>
+      </div>
     </div>
 
     <div class="tabs" style="grid-template-columns: repeat(6, 1fr);">
@@ -466,7 +470,7 @@
       <button class="tab-btn" id="tab-groups" onclick="switchTrainerTab('groups')">Группы</button>
       <button class="tab-btn" id="tab-report" onclick="switchTrainerTab('report')">Отчёт</button>
       <button class="tab-btn" id="tab-clients" onclick="switchTrainerTab('clients')">
-        Клиенты <span id="pending-badge" class="badge hidden">0</span>
+        <span id="tab-clients-label">Клиенты</span> <span id="pending-badge" class="badge hidden">0</span>
       </button>
       <button class="tab-btn" id="tab-settings" onclick="switchTrainerTab('settings')">Настройки</button>
     </div>
@@ -474,34 +478,35 @@
     <div id="trainer-schedule-tab">
       <div class="dates-scroll" id="trainer-dates"></div>
       <div style="margin-bottom: 12px;">
-        <button class="btn btn-amber" onclick="openCloseFullDayModal()">Закрыть весь день</button>
+        <button class="btn btn-amber" id="btn-close-full-day" onclick="openCloseFullDayModal()">Закрыть весь день</button>
       </div>
       <div id="trainer-slots-list"></div>
     </div>
 
     <div id="trainer-clients-tab" class="hidden">
-      <div class="section-title">Новые заявки</div>
+      <div class="section-title" id="tr-pending-title">Новые заявки</div>
       <div id="pending-clients-list"></div>
 
-      <div class="section-title">Активные клиенты</div>
+      <div class="section-title" id="tr-approved-title">Активные клиенты</div>
       <div id="approved-clients-list"></div>
     </div>
 
     <div id="trainer-all-bookings-tab" class="hidden">
       <div id="all-bookings-list"></div>
     </div>
-<div id="trainer-groups-tab" class="hidden">
+
+    <div id="trainer-groups-tab" class="hidden">
       <div class="card">
         <div style="font-weight:700; font-size:14px; margin-bottom:10px;" id="group-form-title">Новая групповая тренировка</div>
         <input type="hidden" id="group-edit-id" value="" />
 
         <div class="field-group">
-          <label class="field-label">Название группы</label>
+          <label class="field-label" id="lbl-group-title">Название группы</label>
           <input type="text" id="group-title" placeholder="Например: Группа ОФП / Вечерняя" />
         </div>
 
         <div class="field-group">
-          <label class="field-label">Дни недели</label>
+          <label class="field-label" id="lbl-group-days">Дни недели</label>
           <div id="group-days-box" style="display:grid; grid-template-columns:repeat(7,1fr); gap:6px;">
             <button type="button" class="btn btn-sm btn-secondary group-day-btn" data-day="1" onclick="toggleGroupDay(1)">Пн</button>
             <button type="button" class="btn btn-sm btn-secondary group-day-btn" data-day="2" onclick="toggleGroupDay(2)">Вт</button>
@@ -515,11 +520,11 @@
 
         <div class="grid-2 field-group">
           <div>
-            <label class="field-label">Время начала</label>
+            <label class="field-label" id="lbl-group-time">Время начала</label>
             <input type="time" id="group-start-time" value="18:00" />
           </div>
           <div>
-            <label class="field-label">Длительность (мин)</label>
+            <label class="field-label" id="lbl-group-duration">Длительность (мин)</label>
             <select id="group-duration">
               <option value="45">45 мин</option>
               <option value="60" selected>60 мин</option>
@@ -531,78 +536,79 @@
 
         <div class="grid-2 field-group">
           <div>
-            <label class="field-label">Макс. участников</label>
+            <label class="field-label" id="lbl-group-max">Макс. участников</label>
             <input type="number" id="group-max-participants" min="2" max="50" value="8" />
           </div>
           <div>
-            <label class="field-label">Статус расписания</label>
+            <label class="field-label" id="lbl-group-status">Статус расписания</label>
             <select id="group-is-active">
-              <option value="true" selected>Активна (видна в нужные дни)</option>
-              <option value="false">На паузе</option>
+              <option value="true" id="opt-group-active" selected>Активна (видна в нужные дни)</option>
+              <option value="false" id="opt-group-paused">На паузе</option>
             </select>
           </div>
         </div>
 
         <div class="btn-row" style="margin-top:6px;">
-          <button type="button" class="btn btn-success" style="flex:1;" onclick="saveGroupSessionForm()">Сохранить группу</button>
-          <button type="button" class="btn btn-sm btn-secondary" onclick="resetGroupSessionForm()">Сброс</button>
+          <button type="button" class="btn btn-success" id="btn-save-group" style="flex:1;" onclick="saveGroupSessionForm()">Сохранить группу</button>
+          <button type="button" class="btn btn-sm btn-secondary" id="btn-reset-group" onclick="resetGroupSessionForm()">Сброс</button>
         </div>
       </div>
 
-      <div class="section-title">Настроенные группы</div>
+      <div class="section-title" id="tr-groups-list-title">Настроенные группы</div>
       <div id="trainer-groups-list"></div>
 
-      <div class="section-title">Ближайшие групповые занятия и участники</div>
+      <div class="section-title" id="tr-groups-occ-title">Ближайшие групповые занятия и участники</div>
       <div id="trainer-group-occurrences"></div>
     </div>
-    
-<div id="trainer-report-tab" class="hidden">
+
+    <div id="trainer-report-tab" class="hidden">
       <div class="card">
         <div class="field-group" style="margin-bottom:10px;">
-          <label class="field-label">Период</label>
+          <label class="field-label" id="lbl-report-period">Период</label>
           <select id="report-period" onchange="loadTrainerReport()">
-            <option value="week">Текущая неделя</option>
-            <option value="month" selected>Текущий месяц</option>
-            <option value="prev_month">Прошлый месяц</option>
+            <option value="week" id="opt-period-week">Текущая неделя</option>
+            <option value="month" id="opt-period-month" selected>Текущий месяц</option>
+            <option value="prev_month" id="opt-period-prev-month">Прошлый месяц</option>
           </select>
         </div>
         <div id="report-summary"></div>
       </div>
-      <div class="section-title">По клиентам</div>
+      <div class="section-title" id="tr-report-clients-title">По клиентам</div>
       <div id="report-by-client"></div>
     </div>
+
     <div id="trainer-settings-tab" class="hidden">
       <div class="card">
-        <div style="font-weight: 700; font-size: 14px; margin-bottom: 6px;">Ссылка для записи ваших клиентов</div>
-        <div style="font-size: 12px; color: var(--muted); margin-bottom: 10px;">
+        <div style="font-weight: 700; font-size: 14px; margin-bottom: 6px;" id="tr-invite-title">Ссылка для записи ваших клиентов</div>
+        <div style="font-size: 12px; color: var(--muted); margin-bottom: 10px;" id="tr-invite-desc">
           Отправьте эту ссылку клиентам — они попадут сразу к вам на анкету и в ваше расписание.
         </div>
         <div class="invite-box" id="trainer-invite-link"></div>
-        <button class="btn btn-primary" onclick="copyTrainerInviteLink()">Скопировать ссылку</button>
+        <button class="btn btn-primary" id="btn-copy-invite" onclick="copyTrainerInviteLink()">Скопировать ссылку</button>
       </div>
 
       <div class="card">
-        <div style="font-weight: 700; font-size: 14px; margin-bottom: 12px;">Параметры расписания</div>
+        <div style="font-weight: 700; font-size: 14px; margin-bottom: 12px;" id="tr-params-title">Параметры расписания</div>
 
         <div class="field-group">
-          <label class="field-label">Имя в профиле тренера</label>
+          <label class="field-label" id="lbl-set-name">Имя в профиле тренера</label>
           <input type="text" id="set-trainer-name" />
         </div>
 
         <div class="grid-2 field-group">
           <div>
-            <label class="field-label">Начало дня</label>
+            <label class="field-label" id="lbl-set-start">Начало дня</label>
             <input type="time" id="set-work-start" />
           </div>
           <div>
-            <label class="field-label">Конец дня</label>
+            <label class="field-label" id="lbl-set-end">Конец дня</label>
             <input type="time" id="set-work-end" />
           </div>
         </div>
 
         <div class="grid-2 field-group">
           <div>
-            <label class="field-label">Шаг сетки (мин)</label>
+            <label class="field-label" id="lbl-set-step">Шаг сетки (мин)</label>
             <select id="set-step-min">
               <option value="15">15 мин</option>
               <option value="30">30 мин</option>
@@ -610,7 +616,7 @@
             </select>
           </div>
           <div>
-            <label class="field-label">Длительность (мин)</label>
+            <label class="field-label" id="lbl-set-dur">Длительность (мин)</label>
             <select id="set-workout-duration">
               <option value="30">30 мин</option>
               <option value="45">45 мин</option>
@@ -622,38 +628,38 @@
 
         <div class="grid-2 field-group">
           <div>
-            <label class="field-label">Запись минимум за (ч)</label>
+            <label class="field-label" id="lbl-set-min-book">Запись минимум за (ч)</label>
             <input type="number" id="set-min-hours" min="0" max="168" />
           </div>
           <div>
-            <label class="field-label">Отмена минимум за (ч)</label>
+            <label class="field-label" id="lbl-set-min-cancel">Отмена минимум за (ч)</label>
             <input type="number" id="set-min-cancel-hours" min="0" max="168" />
           </div>
         </div>
 
         <div class="grid-2 field-group">
           <div>
-            <label class="field-label">Сплит-тренировки</label>
+            <label class="field-label" id="lbl-set-split">Сплит-тренировки</label>
             <select id="set-allow-split">
-              <option value="true">Разрешены</option>
-              <option value="false">Только персональные</option>
+              <option value="true" id="opt-split-yes">Разрешены</option>
+              <option value="false" id="opt-split-no">Только персональные</option>
             </select>
           </div>
           <div>
-            <label class="field-label">Запись день в день</label>
+            <label class="field-label" id="lbl-set-sameday">Запись день в день</label>
             <select id="set-allow-same-day">
-              <option value="false">Запрещена</option>
-              <option value="true">Разрешена</option>
+              <option value="false" id="opt-sameday-no">Запрещена</option>
+              <option value="true" id="opt-sameday-yes">Разрешена</option>
             </select>
           </div>
         </div>
 
         <div class="field-group">
-          <label class="field-label">Реквизиты или ссылка для оплаты (видят клиенты)</label>
+          <label class="field-label" id="lbl-set-payment">Реквизиты или ссылка для оплаты (видят клиенты)</label>
           <textarea id="set-payment-info" style="min-height:68px;" placeholder="Например: Перевод по СБП +7 999 000-00-00 или ссылка на оплату"></textarea>
         </div>
 
-        <button class="btn btn-success" onclick="saveTrainerSettings()">Сохранить настройки</button>
+        <button class="btn btn-success" id="btn-save-settings" onclick="saveTrainerSettings()">Сохранить настройки</button>
       </div>
     </div>
   </div>
