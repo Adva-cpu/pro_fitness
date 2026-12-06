@@ -42,18 +42,21 @@ async function refreshTrainerScreen() {
 function switchTrainerTab(tab) {
   document.getElementById('tab-schedule').classList.toggle('active', tab === 'schedule');
   document.getElementById('tab-all-bookings').classList.toggle('active', tab === 'all-bookings');
+  document.getElementById('tab-groups').classList.toggle('active', tab === 'groups');
   document.getElementById('tab-report').classList.toggle('active', tab === 'report');
   document.getElementById('tab-clients').classList.toggle('active', tab === 'clients');
   document.getElementById('tab-settings').classList.toggle('active', tab === 'settings');
 
   document.getElementById('trainer-schedule-tab').classList.toggle('hidden', tab !== 'schedule');
   document.getElementById('trainer-all-bookings-tab').classList.toggle('hidden', tab !== 'all-bookings');
+  document.getElementById('trainer-groups-tab').classList.toggle('hidden', tab !== 'groups');
   document.getElementById('trainer-report-tab').classList.toggle('hidden', tab !== 'report');
   document.getElementById('trainer-clients-tab').classList.toggle('hidden', tab !== 'clients');
   document.getElementById('trainer-settings-tab').classList.toggle('hidden', tab !== 'settings');
 
   if (tab === 'clients') refreshTrainerScreen();
   if (tab === 'all-bookings') loadAllUpcomingBookings();
+  if (tab === 'groups') loadTrainerGroupsTab();
   if (tab === 'report') loadTrainerReport();
   if (tab === 'settings') fillTrainerSettingsForm();
 }
@@ -794,5 +797,196 @@ async function loadTrainerReport() {
     `).join('');
   } catch (err) {
     summaryEl.innerHTML = `<div style="color:var(--red); font-size:13px;">Ошибка отчёта: ${escapeHtml(err.message)}</div>`;
+  }
+}
+let selectedGroupDays = [1, 3, 5];
+const DAY_LABELS_RU = { 0: 'Вс', 1: 'Пн', 2: 'Вт', 3: 'Ср', 4: 'Чт', 5: 'Пт', 6: 'Сб' };
+
+function renderGroupDaysButtons() {
+  document.querySelectorAll('.group-day-btn').forEach(btn => {
+    const d = Number(btn.dataset.day);
+    const active = selectedGroupDays.includes(d);
+    btn.classList.toggle('btn-primary', active);
+    btn.classList.toggle('btn-secondary', !active);
+  });
+}
+
+function toggleGroupDay(dayNum) {
+  const d = Number(dayNum);
+  if (selectedGroupDays.includes(d)) {
+    selectedGroupDays = selectedGroupDays.filter(x => x !== d);
+  } else {
+    selectedGroupDays.push(d);
+    selectedGroupDays.sort((a, b) => a - b);
+  }
+  renderGroupDaysButtons();
+}
+
+function resetGroupSessionForm() {
+  document.getElementById('group-edit-id').value = '';
+  document.getElementById('group-form-title').textContent = 'Новая групповая тренировка';
+  document.getElementById('group-title').value = '';
+  selectedGroupDays = [1, 3, 5];
+  renderGroupDaysButtons();
+  document.getElementById('group-start-time').value = '18:00';
+  document.getElementById('group-duration').value = '60';
+  document.getElementById('group-max-participants').value = '8';
+  document.getElementById('group-is-active').value = 'true';
+}
+
+function editGroupSessionForm(sessionObj) {
+  document.getElementById('group-edit-id').value = sessionObj.id;
+  document.getElementById('group-form-title').textContent = 'Редактировать группу';
+  document.getElementById('group-title').value = sessionObj.title || '';
+  selectedGroupDays = Array.isArray(sessionObj.days_of_week) ? sessionObj.days_of_week.map(Number) : [1, 3, 5];
+  renderGroupDaysButtons();
+  document.getElementById('group-start-time').value = sessionObj.start_time || '18:00';
+  document.getElementById('group-duration').value = String(sessionObj.duration || 60);
+  document.getElementById('group-max-participants').value = String(sessionObj.max_participants || 8);
+  document.getElementById('group-is-active').value = String(sessionObj.is_active !== false);
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+async function saveGroupSessionForm() {
+  if (!selectedGroupDays.length) {
+    return alert('Выберите хотя бы один день недели');
+  }
+  const id = document.getElementById('group-edit-id').value.trim() || null;
+  const title = document.getElementById('group-title').value.trim() || 'Групповая тренировка';
+  const start_time = document.getElementById('group-start-time').value || '18:00';
+  const duration = Number(document.getElementById('group-duration').value) || 60;
+  const max_participants = Math.min(50, Math.max(2, Number(document.getElementById('group-max-participants').value) || 8));
+  const is_active = document.getElementById('group-is-active').value === 'true';
+
+  try {
+    await api('save_group_session', {
+      id,
+      title,
+      days_of_week: selectedGroupDays,
+      start_time,
+      duration,
+      max_participants,
+      is_active
+    });
+    resetGroupSessionForm();
+    await loadTrainerGroupsTab();
+  } catch (err) {
+    alert('Ошибка сохранения группы: ' + err.message);
+  }
+}
+
+async function deleteGroupSessionById(id) {
+  if (!confirm('Удалить эту групповую тренировку и её расписание?')) return;
+  try {
+    await api('delete_group_session', { id });
+    await loadTrainerGroupsTab();
+  } catch (err) {
+    alert('Ошибка удаления: ' + err.message);
+  }
+}
+
+async function removeTrainerGroupBooking(bookingId) {
+  if (!confirm('Снять клиента с этой групповой тренировки?')) return;
+  try {
+    await api('remove_group_booking', { booking_id: bookingId });
+    await loadTrainerGroupsTab();
+  } catch (err) {
+    alert('Ошибка: ' + err.message);
+  }
+}
+
+async function loadTrainerGroupsTab() {
+  renderGroupDaysButtons();
+  const listEl = document.getElementById('trainer-groups-list');
+  const occEl = document.getElementById('trainer-group-occurrences');
+  if (!listEl || !occEl) return;
+
+  listEl.innerHTML = `<div style="color:var(--muted); font-size:13px;">Загрузка групп...</div>`;
+  occEl.innerHTML = '';
+
+  const todayIso = formatDateLocal(new Date());
+  const endObj = new Date();
+  endObj.setDate(endObj.getDate() + 14);
+  const endIso = formatDateLocal(endObj);
+
+  try {
+    const res = await api('get_group_sessions', { today: todayIso, end_date: endIso });
+    const sessions = res.sessions || [];
+    const bookings = res.bookings || [];
+    const clientMap = new Map((res.clients || []).map(c => [Number(c.tg_id), c.name || 'Клиент']));
+
+    if (!sessions.length) {
+      listEl.innerHTML = `<div style="color:var(--muted); font-size:13px; margin-bottom:12px;">Группы пока не настроены. Создайте первую выше.</div>`;
+    } else {
+      const encodedMap = new Map(sessions.map(s => [s.id, encodeURIComponent(JSON.stringify(s))]));
+      listEl.innerHTML = sessions.map(s => {
+        const daysStr = (s.days_of_week || []).map(d => DAY_LABELS_RU[Number(d)] || d).join(', ');
+        const statusBadge = s.is_active
+          ? `<span style="color:var(--green); font-size:11px; font-weight:700;">● Активна</span>`
+          : `<span style="color:var(--amber); font-size:11px; font-weight:700;">⏸ На паузе</span>`;
+        return `
+          <div class="card">
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+              <div>
+                <div style="font-weight:700; font-size:14px;">${escapeHtml(s.title)}</div>
+                <div style="font-size:12px; color:var(--muted); margin-top:3px;">
+                  ${escapeHtml(daysStr)} • ${escapeHtml(s.start_time)} (${s.duration} мин) • до ${s.max_participants} чел.
+                </div>
+              </div>
+              ${statusBadge}
+            </div>
+            <div class="btn-row" style="margin-top:10px;">
+              <button type="button" class="btn btn-sm btn-secondary" style="flex:1;" onclick='editGroupSessionForm(JSON.parse(decodeURIComponent("${encodedMap.get(s.id)}")))'>Изменить</button>
+              <button type="button" class="btn btn-sm btn-danger" onclick="deleteGroupSessionById('${s.id}')">Удалить</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    const activeSessions = sessions.filter(s => s.is_active);
+    const occurrences = [];
+    for (let i = 0; i <= 14; i++) {
+      const d = new Date();
+      d.setDate(d.getDate() + i);
+      const iso = formatDateLocal(d);
+      const dow = d.getDay();
+
+      for (const gs of activeSessions) {
+        const allowed = Array.isArray(gs.days_of_week) ? gs.days_of_week.map(Number) : [];
+        if (!allowed.includes(dow)) continue;
+        const members = bookings.filter(b => b.group_session_id === gs.id && b.session_date === iso);
+        occurrences.push({ gs, iso, dow, members });
+      }
+    }
+
+    if (!occurrences.length) {
+      occEl.innerHTML = `<div style="color:var(--muted); font-size:13px; text-align:center; padding:12px 0;">На ближайшие 2 недели активных групповых дат нет</div>`;
+      return;
+    }
+
+    occEl.innerHTML = occurrences.map(({ gs, iso, dow, members }) => {
+      const membersHtml = members.length
+        ? members.map(m => `
+            <div style="display:flex; justify-content:space-between; align-items:center; padding:5px 0; border-top:1px solid rgba(255,255,255,0.06); font-size:12px;">
+              <span>• ${escapeHtml(clientMap.get(Number(m.client_tg_id)) || ('ID ' + m.client_tg_id))}</span>
+              <button type="button" class="btn btn-sm btn-danger" style="padding:3px 8px; font-size:11px;" onclick="removeTrainerGroupBooking('${m.id}')">Снять</button>
+            </div>
+          `).join('')
+        : `<div style="font-size:12px; color:var(--muted); margin-top:6px;">Пока никто не записался</div>`;
+
+      return `
+        <div class="card">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <div style="font-weight:700; font-size:14px;">${formatDateRu(iso)} (${DAY_LABELS_RU[dow]}) · ${escapeHtml(gs.start_time)}</div>
+            <span style="font-size:12px; font-weight:700; color:var(--accent);">${members.length} / ${gs.max_participants}</span>
+          </div>
+          <div style="font-size:12px; color:var(--muted); margin-top:2px;">${escapeHtml(gs.title)}</div>
+          ${membersHtml}
+        </div>
+      `;
+    }).join('');
+  } catch (err) {
+    listEl.innerHTML = `<div style="color:var(--red); font-size:13px;">Ошибка загрузки: ${escapeHtml(err.message)}</div>`;
   }
 }
