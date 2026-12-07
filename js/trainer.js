@@ -1329,3 +1329,28 @@ async function adminUpdateTrainer(targetTgId, op, days = 30) {
     alert('Ошибка обновления: ' + err.message);
   }
 }
+async function deleteMyTrainerAccount() {
+  const en = trLang() === 'en';
+  const step1 = en
+    ? 'Delete your coach workspace? All clients, bookings, groups, and settings will be permanently erased.'
+    : 'Удалить ваш кабинет тренера? Все клиенты, записи, группы и настройки будут безвозвратно удалены.';
+  if (!confirm(step1)) return;
+
+  const step2 = en
+    ? 'Are you completely sure? This action cannot be undone.'
+    : 'Вы точно уверены? Это действие нельзя отменить.';
+  if (!confirm(step2)) return;
+
+  const btn = document.getElementById('btn-delete-trainer-account');
+  if (btn) btn.disabled = true;
+
+  try {
+    await api('delete_my_trainer_account', {});
+    activeTrainer = null;
+    isTrainerMode = false;
+    await initApp();
+  } catch (err) {
+    if (btn) btn.disabled = false;
+    alert((en ? 'Delete error: ' : 'Ошибка удаления: ') + err.message);
+  }
+}
