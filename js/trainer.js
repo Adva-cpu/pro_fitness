@@ -1297,11 +1297,12 @@ function renderAdminTrainersList() {
           <a href="${getContactLink(tr)}" target="_blank" class="btn btn-sm btn-secondary">Чат</a>
         </div>
 
-        <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:6px; margin-top:10px;">
+        <div style="display:grid; grid-template-columns: repeat(5, 1fr); gap:5px; margin-top:10px;">
           <button type="button" class="btn btn-sm btn-success" onclick="adminUpdateTrainer(${tr.tg_id}, 'add_days', 30)">+30 дн</button>
           <button type="button" class="btn btn-sm btn-primary" onclick="adminUpdateTrainer(${tr.tg_id}, 'add_days', 90)">+90 дн</button>
           <button type="button" class="btn btn-sm btn-secondary" onclick="adminUpdateTrainer(${tr.tg_id}, 'set_unlimited')">VIP</button>
-          <button type="button" class="btn btn-sm btn-danger" onclick="adminUpdateTrainer(${tr.tg_id}, 'toggle_active')">${tr.is_active === false ? 'Разблок' : 'Блок'}</button>
+          <button type="button" class="btn btn-sm btn-amber" onclick="adminUpdateTrainer(${tr.tg_id}, 'toggle_active')">${tr.is_active === false ? 'Разблок' : 'Блок'}</button>
+          <button type="button" class="btn btn-sm btn-danger" onclick="adminUpdateTrainer(${tr.tg_id}, 'delete_trainer')">Удалить</button>
         </div>
       </div>
     `;
@@ -1309,6 +1310,14 @@ function renderAdminTrainersList() {
 }
 
 async function adminUpdateTrainer(targetTgId, op, days = 30) {
+  if (op === 'delete_trainer') {
+    const tr = adminTrainersCache.find(item => Number(item.tg_id) === Number(targetTgId));
+    const label = tr ? `${tr.name} (ID ${targetTgId})` : `ID ${targetTgId}`;
+    if (!confirm(`Удалить кабинет тренера ${label}? Роль тренера сбросится, а данные кабинета будут удалены.`)) {
+      return;
+    }
+  }
+
   try {
     await api('admin_update_trainer', {
       target_tg_id: targetTgId,
