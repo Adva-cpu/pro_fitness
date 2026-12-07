@@ -1194,10 +1194,16 @@ async function buyTrainerSubscription() {
 
     if (tg?.openInvoice) {
       tg.openInvoice(res.invoice_link, async (status) => {
-        if (btn) btn.disabled = false;
         if (status === 'paid') {
-          alert(en ? 'Payment successful! Renewing access...' : 'Оплата прошла! Обновляем доступ...');
+          alert(en ? 'Payment successful! Updating subscription...' : 'Оплата прошла! Обновляем подписку...');
+          await new Promise(r => setTimeout(r, 1500));
           await initApp();
+          if (btn) btn.disabled = false;
+        } else {
+          if (btn) btn.disabled = false;
+          if (status === 'failed') {
+            alert(en ? 'Payment failed. Please try again.' : 'Оплата не прошла. Попробуйте ещё раз.');
+          }
         }
       });
     } else {
