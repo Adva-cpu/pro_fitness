@@ -368,6 +368,14 @@ const dayBtnsMap = {
   5: t('dow')[5],
   6: t('dow')[6]
 };
+  setTextIfExists('tr-danger-title', currentLang === 'en' ? 'Delete coach workspace' : 'Удаление кабинета тренера');
+  setTextIfExists(
+    'tr-danger-desc',
+    currentLang === 'en'
+      ? 'All your settings, clients, schedule, and groups will be permanently deleted. After that, you can open the app as a client via another coach invite link.'
+      : 'Все ваши настройки, клиенты, расписание и группы будут удалены без возможности восстановления. После этого вы сможете зайти в приложение как клиент по ссылке другого тренера.'
+  );
+  setTextIfExists('btn-delete-trainer-account', currentLang === 'en' ? 'Delete coach workspace' : 'Удалить кабинет тренера');
   setTextIfExists('lbl-group-format', currentLang === 'en' ? 'Format' : 'Формат проведения');
 setTextIfExists('opt-group-offline', currentLang === 'en' ? 'In gym' : 'В зале');
 setTextIfExists('opt-group-online', currentLang === 'en' ? 'Online video' : 'Онлайн-видео');
